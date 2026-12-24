@@ -30,6 +30,7 @@ class GameplaySessionStore:
         self.path = Path(path)
         self.limit = max(1, int(limit))
         self._lock = threading.RLock()
+        self.last_error: str | None = None
         self._sessions: list[dict[str, Any]] = []
         self._active: dict[str, Any] | None = None
         self._level: int | None = None
@@ -93,13 +94,21 @@ class GameplaySessionStore:
             self._save_locked()
 
     def _save_locked(self) -> None:
-        self.path.parent.mkdir(parents=True, exist_ok=True)
         temp = self.path.with_suffix(self.path.suffix + ".tmp")
         data = {"version": self.VERSION, "sessions": self._sessions, "active": self._active}
-        with temp.open("w", encoding="utf-8", newline="\n") as handle:
-            json.dump(data, handle, indent=2, ensure_ascii=False)
-            handle.write("\n")
-        temp.replace(self.path)
+        try:
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            with temp.open("w", encoding="utf-8", newline="\n") as handle:
+                json.dump(data, handle, indent=2, ensure_ascii=False)
+                handle.write("\n")
+            temp.replace(self.path)
+            self.last_error = None
+        except OSError as exc:
+            self.last_error = str(exc)
+            try:
+                temp.unlink(missing_ok=True)
+            except OSError:
+                pass
 
     def _event(self, name: str, details: str = "", now: str | None = None) -> None:
         if self._active is None:
@@ -150,7 +159,7 @@ class GameplaySessionStore:
         self._active["complete"] = bool(complete)
         self._active["end_reason"] = reason
         self._active["ended_at"] = _now_iso()
-        self._active["end_level"] = self._level if self._level is not None else self._active.get("current_level")
+        self._active["end_level"] = self._active.get("current_level")
         self._active["last_phase"] = None
         self._active["last_phase_at"] = None
         self._sessions.append(self._active)
@@ -222,7 +231,7 @@ class GameplaySessionStore:
         with self._lock:
             previous = self._level
             self._level = level
-            if self._active is not None and level is not None and level != previous:
+            if self._active is not None and self._connected and level is not None and level != previous:
                 now = _now_iso()
                 self._active["current_level"] = level
                 self._active["end_level"] = level
@@ -236,7 +245,7 @@ class GameplaySessionStore:
         with self._lock:
             previous = self._difficulty
             self._difficulty = difficulty
-            if self._active is not None and difficulty and difficulty != previous:
+            if self._active is not None and self._connected and difficulty and difficulty != previous:
                 now = _now_iso()
                 self._active["difficulty"] = difficulty
                 self._active["difficulty_history"].append({"timestamp": now, "value": difficulty})
