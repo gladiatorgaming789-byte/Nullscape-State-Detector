@@ -48,10 +48,8 @@ class WindowsMciPlayer:
 
     def _close_locked(self) -> None:
         if self._opened:
-            try:
-                self._send(f"close {self._alias}")
-            finally:
-                self._opened = False
+            self._send(f"close {self._alias}")
+            self._opened = False
 
     def play(self, path: str, loop: bool = True) -> None:
         candidate = Path(path).expanduser()
