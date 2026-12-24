@@ -75,6 +75,12 @@ class ScenarioMusicTests(unittest.TestCase):
         self.assertEqual(player.played, ["collapse.wav", "regular.wav"])
         self.assertEqual(player.loops, [True, True])
 
+    def test_loop_setting_is_passed_to_the_audio_player(self):
+        player = FakePlayer()
+        manager = ScenarioMusicManager([rule(loop=False)], player)
+        manager.update(True, "Extreme", None)
+        self.assertEqual(player.loops, [False])
+
     def test_stop_on_exit_can_be_disabled(self):
         player = FakePlayer()
         manager = ScenarioMusicManager([rule(stop_on_exit=False)], player)
