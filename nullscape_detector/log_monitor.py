@@ -7,7 +7,7 @@ import threading
 import time
 from typing import Callable
 
-from .log_parser import MusicMatch, identify_final_stand
+from .log_parser import MusicMatch, identify_final_stand, parse_bloxstrap_level
 
 
 @dataclass
@@ -17,6 +17,7 @@ class LogStatus:
     last_match: MusicMatch | None = None
     last_match_time: float | None = None
     last_activity: float | None = None
+    current_level: int | None = None
 
 
 class RobloxLogMonitor:
@@ -70,6 +71,10 @@ class RobloxLogMonitor:
         self._path = path
         self._offset = 0
         self._partial = ""
+        self.status.current_level = None
+        self.status.last_match = None
+        self.status.last_match_time = None
+        self.callback("level", None)
         try:
             stat = path.stat()
             self._identity = (stat.st_dev, stat.st_ino)
@@ -100,9 +105,13 @@ class RobloxLogMonitor:
             combined = self._partial + chunk
             lines = combined.splitlines(keepends=True)
             self._partial = ""
-            if lines and not lines[-1].endswith(("\n", "\r")):
+            if lines and not lines[-1].endswith(("\\n", "\\r")):
                 self._partial = lines.pop()
             for line in lines:
+                level = parse_bloxstrap_level(line)
+                if level is not None and level != self.status.current_level:
+                    self.status.current_level = level
+                    self.callback("level", level)
                 match = identify_final_stand(line)
                 if match:
                     self.status.last_match = match
@@ -119,6 +128,8 @@ class RobloxLogMonitor:
                 if active is None:
                     self.status.path = None
                     self.status.message = "No Roblox log found"
+                    self.status.current_level = None
+                    self.callback("level", None)
                     self.callback("status", self.status)
                     self._path = None
                 else:
