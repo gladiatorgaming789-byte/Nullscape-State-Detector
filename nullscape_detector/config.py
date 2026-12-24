@@ -56,6 +56,8 @@ def validate_config(raw: Any) -> dict[str, Any]:
             if not isinstance(item, dict):
                 continue
             rule_id = item.get("id")
+            if isinstance(rule_id, str):
+                rule_id = rule_id.strip()
             name = item.get("name")
             audio_path = item.get("audio_path")
             if not isinstance(rule_id, str) or not rule_id.strip() or rule_id in seen_ids:
@@ -65,7 +67,7 @@ def validate_config(raw: Any) -> dict[str, Any]:
             if not isinstance(audio_path, str) or not audio_path.strip() or len(audio_path) > 2048:
                 continue
             final_stand = item.get("final_stand", "any")
-            if final_stand not in {"any", "yes", "no"}:
+            if not isinstance(final_stand, str) or final_stand not in ("any", "yes", "no"):
                 final_stand = "any"
             difficulty = item.get("difficulty", "")
             if not isinstance(difficulty, str):
