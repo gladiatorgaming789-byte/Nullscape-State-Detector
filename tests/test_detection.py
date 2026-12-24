@@ -204,7 +204,7 @@ class LogMonitorSessionTests(unittest.TestCase):
     def test_truncated_log_is_reopened_as_a_fresh_session(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "Player.log"
-            path.write_text("a long initial log line that establishes an offset\n", encoding="utf-8")
+            path.write_text(("x" * 1000) + "\n", encoding="utf-8")
             events = []
             monitor = RobloxLogMonitor([directory], lambda kind, value: events.append((kind, value)))
             monitor._switch_file(path)
