@@ -1,0 +1,250 @@
+from __future__ import annotations
+
+from datetime import datetime, timezone
+import json
+from pathlib import Path
+import threading
+import uuid
+from typing import Any
+
+
+PHASES = ("Regular Round", "Collapse", "Collecting Pylons")
+
+
+def _now_iso() -> str:
+    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+
+
+class GameplaySessionStore:
+    """Persist gameplay sessions inferred from level + difficulty rich presence.
+
+    A Roblox log connection is not itself a gameplay session. A session starts
+    only after both a valid level and difficulty have been observed. Log loss
+    and app shutdown end a record as unconfirmed, never as a proven game exit.
+    """
+
+    VERSION = 1
+    RECONNECT_GRACE_SECONDS = 120
+
+    def __init__(self, path: Path, limit: int = 500):
+        self.path = Path(path)
+        self.limit = max(1, int(limit))
+        self._lock = threading.RLock()
+        self._sessions: list[dict[str, Any]] = []
+        self._active: dict[str, Any] | None = None
+        self._level: int | None = None
+        self._difficulty: str | None = None
+        self._connected = False
+        self._last_disconnect_at: float | None = None
+        self._last_log_token: str | None = None
+        self._load()
+
+    @property
+    def sessions(self) -> list[dict[str, Any]]:
+        with self._lock:
+            return [self._copy_session(s) for s in self._sessions]
+
+    @property
+    def active_session(self) -> dict[str, Any] | None:
+        with self._lock:
+            return self._copy_session(self._active) if self._active else None
+
+    @staticmethod
+    def _copy_session(session: dict[str, Any]) -> dict[str, Any]:
+        copied = dict(session)
+        copied["phase_seconds"] = dict(session.get("phase_seconds", {}))
+        copied["difficulty_history"] = list(session.get("difficulty_history", []))
+        copied["level_history"] = list(session.get("level_history", []))
+        copied["events"] = [dict(event) for event in session.get("events", [])]
+        return copied
+
+    def _load(self) -> None:
+        try:
+            payload = json.loads(self.path.read_text(encoding="utf-8"))
+            raw = payload.get("sessions", []) if isinstance(payload, dict) else []
+            if isinstance(raw, list):
+                self._sessions = [s for s in raw if isinstance(s, dict) and isinstance(s.get("id"), str)][-self.limit:]
+        except (OSError, ValueError, TypeError):
+            self._sessions = []
+        # A process restart cannot prove that a previous game ended normally.
+        for session in self._sessions:
+            if session.get("active"):
+                session["active"] = False
+                session["complete"] = False
+                session["end_reason"] = "Application restarted; gameplay end unconfirmed"
+                session["ended_at"] = session.get("last_updated") or _now_iso()
+                session["last_phase"] = None
+                session["last_phase_at"] = None
+        if any(s.get("end_reason") == "Application restarted; gameplay end unconfirmed" for s in self._sessions):
+            self._save_locked()
+
+    def _save_locked(self) -> None:
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        temp = self.path.with_suffix(self.path.suffix + ".tmp")
+        data = {"version": self.VERSION, "sessions": self._sessions}
+        with temp.open("w", encoding="utf-8", newline="\n") as handle:
+            json.dump(data, handle, indent=2, ensure_ascii=False)
+            handle.write("\n")
+        temp.replace(self.path)
+
+    def _event(self, name: str, details: str = "", now: str | None = None) -> None:
+        if self._active is None:
+            return
+        self._active["events"].append({
+            "timestamp": now or _now_iso(),
+            "event": str(name)[:120],
+            "details": str(details)[:500],
+        })
+        self._active["events"] = self._active["events"][-1000:]
+        self._touch()
+
+    def _touch(self) -> None:
+        if self._active is not None:
+            self._active["last_updated"] = _now_iso()
+
+    def _start(self, now_epoch: float | None = None) -> None:
+        now = _now_iso()
+        self._active = {
+            "id": uuid.uuid4().hex,
+            "started_at": now,
+            "ended_at": None,
+            "last_updated": now,
+            "active": True,
+            "complete": False,
+            "end_reason": None,
+            "start_level": self._level,
+            "end_level": self._level,
+            "current_level": self._level,
+            "difficulty": self._difficulty,
+            "difficulty_history": [{"timestamp": now, "value": self._difficulty}],
+            "level_history": [{"timestamp": now, "value": self._level}],
+            "phase_seconds": {phase: 0.0 for phase in PHASES},
+            "last_phase": None,
+            "last_phase_at": now_epoch,
+            "final_stand_entries": 0,
+            "events": [],
+            "log_tokens": [self._last_log_token] if self._last_log_token else [],
+        }
+        self._event("Gameplay session started", f"Level {self._level} · {self._difficulty}", now)
+
+    def _finish(self, reason: str, complete: bool = False, now_epoch: float | None = None) -> None:
+        if self._active is None:
+            return
+        self._accumulate_phase(now_epoch)
+        self._active["active"] = False
+        self._active["complete"] = bool(complete)
+        self._active["end_reason"] = reason
+        self._active["ended_at"] = _now_iso()
+        self._active["end_level"] = self._level if self._level is not None else self._active.get("current_level")
+        self._active["last_phase"] = None
+        self._active["last_phase_at"] = None
+        self._sessions.append(self._active)
+        self._sessions = self._sessions[-self.limit:]
+        self._active = None
+        self._save_locked()
+
+    def _accumulate_phase(self, now_epoch: float | None = None) -> None:
+        if self._active is None or self._active.get("last_phase") is None:
+            return
+        started = self._active.get("last_phase_at")
+        if started is None:
+            return
+        import time
+        end = time.time() if now_epoch is None else now_epoch
+        elapsed = max(0.0, end - float(started))
+        phase = self._active["last_phase"]
+        self._active["phase_seconds"][phase] = round(
+            float(self._active["phase_seconds"].get(phase, 0.0)) + elapsed, 2
+        )
+        self._active["last_phase_at"] = end
+
+    def _maybe_start(self) -> None:
+        if self._active is None and self._connected and self._level is not None and self._difficulty:
+            self._start()
+
+    def on_log_connected(self, token: str | None, now_epoch: float | None = None) -> None:
+        with self._lock:
+            import time
+            now = time.time() if now_epoch is None else now_epoch
+            if self._connected and token == self._last_log_token:
+                return
+            if self._active is not None:
+                same_context = self._level == self._active.get("current_level") and self._difficulty == self._active.get("difficulty")
+                within_grace = self._last_disconnect_at is not None and now - self._last_disconnect_at <= self.RECONNECT_GRACE_SECONDS
+                if same_context and within_grace:
+                    if token and token not in self._active["log_tokens"]:
+                        self._active["log_tokens"].append(token)
+                    self._event("Roblox log reconnected", "Gameplay session continued")
+                else:
+                    self._finish("Log session changed; gameplay end unconfirmed", now_epoch=now)
+            self._connected = True
+            self._last_disconnect_at = None
+            self._last_log_token = token
+            self._maybe_start()
+            self._save_locked()
+
+    def on_log_disconnected(self, reason: str = "Roblox log disconnected", now_epoch: float | None = None) -> None:
+        with self._lock:
+            self._connected = False
+            import time
+            self._last_disconnect_at = time.time() if now_epoch is None else now_epoch
+            if self._active is not None:
+                self._event("Log disconnected", reason)
+                self._finish(f"{reason}; gameplay end unconfirmed", now_epoch=now_epoch)
+            self._save_locked()
+
+    def on_level(self, level: int | None) -> None:
+        with self._lock:
+            previous = self._level
+            self._level = level
+            if self._active is not None and level is not None and level != previous:
+                now = _now_iso()
+                self._active["current_level"] = level
+                self._active["end_level"] = level
+                self._active["level_history"].append({"timestamp": now, "value": level})
+                self._event("Level changed", f"Level {previous} → Level {level}", now)
+            self._maybe_start()
+            self._save_locked()
+
+    def on_difficulty(self, difficulty: str | None) -> None:
+        with self._lock:
+            previous = self._difficulty
+            self._difficulty = difficulty
+            if self._active is not None and difficulty and difficulty != previous:
+                now = _now_iso()
+                self._active["difficulty"] = difficulty
+                self._active["difficulty_history"].append({"timestamp": now, "value": difficulty})
+                self._event("Difficulty changed", f"{previous or 'Unknown'} → {difficulty}", now)
+            self._maybe_start()
+            self._save_locked()
+
+    def on_phase(self, phase: str | None, now_epoch: float | None = None) -> None:
+        if phase not in PHASES:
+            return
+        with self._lock:
+            if self._active is None:
+                return
+            if self._active.get("last_phase") == phase:
+                return
+            self._accumulate_phase(now_epoch)
+            self._active["last_phase"] = phase
+            if now_epoch is None:
+                import time
+                now_epoch = time.time()
+            self._active["last_phase_at"] = now_epoch
+            self._event("Phase changed", phase)
+            self._save_locked()
+
+    def on_final_stand(self, identifier: str) -> None:
+        with self._lock:
+            if self._active is None:
+                return
+            self._active["final_stand_entries"] += 1
+            self._event("Final Stand entered", identifier)
+            self._save_locked()
+
+    def on_event(self, event: str, details: str = "") -> None:
+        with self._lock:
+            if self._active is not None:
+                self._event(event, details)
+                self._save_locked()
