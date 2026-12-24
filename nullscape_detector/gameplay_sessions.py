@@ -213,7 +213,6 @@ class GameplaySessionStore:
             self._reconnect_pending = bool(can_reconnect)
             if not self._reconnect_pending:
                 self._disconnect_context = None
-            self._reconnect_pending = False
             self._save_locked()
 
     def _resolve_reconnect(self) -> None:
@@ -316,4 +315,5 @@ class GameplaySessionStore:
             self._connected = False
             self._finish(f"{reason}; gameplay end unconfirmed", now_epoch=now_epoch)
             self._disconnect_context = None
+            self._reconnect_pending = False
             self._save_locked()
