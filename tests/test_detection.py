@@ -1,4 +1,9 @@
+import json
+import tempfile
 import unittest
+from pathlib import Path
+
+from nullscape_detector.event_history import EventHistory
 
 from nullscape_detector.config import PHASES, default_config, validate_config
 from nullscape_detector.log_parser import (
@@ -116,6 +121,49 @@ class StateEngineTests(unittest.TestCase):
         engine.update_music(identify_final_stand("[x] [FLog::CreatorOutput] FindYourFlame"))
         engine.update_level(17)
         self.assertTrue(engine.state.in_final_stand)
+
+
+class EventHistoryTests(unittest.TestCase):
+    def test_events_persist_with_session_identity(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "history.json"
+            history = EventHistory(path)
+            event = history.add("Phase", "Phase changed", "Regular Round → Collapse", "session-abc")
+            restored = EventHistory(path)
+            self.assertEqual(len(restored.events), 1)
+            self.assertEqual(restored.events[0]["id"], event["id"])
+            self.assertEqual(restored.events[0]["session_id"], "session-abc")
+            self.assertEqual(restored.events[0]["category"], "Phase")
+
+    def test_history_is_bounded_to_configured_limit(self):
+        with tempfile.TemporaryDirectory() as directory:
+            history = EventHistory(Path(directory) / "history.json", limit=2)
+            history.add("Level", "Level changed", "Level 1 → Level 2", "s1")
+            history.add("Level", "Level changed", "Level 2 → Level 3", "s1")
+            history.add("Level", "Level changed", "Level 3 → Level 4", "s2")
+            self.assertEqual(len(history.events), 2)
+            self.assertIn("Level 3 → Level 4", [event["details"] for event in history.events])
+
+    def test_clear_removes_saved_events(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "history.json"
+            history = EventHistory(path)
+            history.add("Connection", "Roblox connected", "log path", "session-1")
+            history.clear()
+            self.assertEqual(history.events, [])
+            self.assertEqual(json.loads(path.read_text(encoding="utf-8"))["events"], [])
+
+    def test_corrupt_history_starts_empty(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "history.json"
+            path.write_text("{not valid json", encoding="utf-8")
+            self.assertEqual(EventHistory(path).events, [])
+
+    def test_rejects_unknown_event_category(self):
+        with tempfile.TemporaryDirectory() as directory:
+            history = EventHistory(Path(directory) / "history.json")
+            with self.assertRaises(ValueError):
+                history.add("Unknown", "Unexpected", "details")
 
 
 if __name__ == "__main__":
