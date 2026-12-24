@@ -6,6 +6,8 @@ import threading
 import time
 import tkinter as tk
 from tkinter import filedialog, messagebox, simpledialog, ttk
+import os
+import uuid
 
 from .config import APP_DIR, CONFIG_PATH, PHASES, load_config, save_config
 from .event_history import EventHistory
@@ -13,6 +15,7 @@ from .gameplay_sessions import GameplaySessionStore
 from .log_monitor import RobloxLogMonitor
 from .pixel_detector import PixelMonitor, PixelReading
 from .state_engine import StateEngine
+from .scenario_music import MusicPlaybackError, ScenarioMusicManager, WindowsMciPlayer
 
 
 class DetectorApp:
@@ -26,6 +29,17 @@ class DetectorApp:
         self.engine = StateEngine()
         self.history = EventHistory(APP_DIR / "event_history.json")
         self.sessions = GameplaySessionStore(APP_DIR / "gameplay_sessions.json")
+        self.scenario_music = None
+        self.scenario_music_status = tk.StringVar(value="Scenario music: no matching rule")
+        if os.name == "nt":
+            try:
+                self.scenario_music = ScenarioMusicManager(
+                    self.config.get("music_rules", []),
+                    WindowsMciPlayer(),
+                    self._set_music_rule_status,
+                )
+            except (OSError, MusicPlaybackError) as exc:
+                self.scenario_music_status.set(f"Scenario music unavailable: {exc}")
         self._active_session_id: str | None = None
         self._active_log_path: str | None = None
         self._active_log_token: str | None = None
@@ -83,6 +97,8 @@ class DetectorApp:
         ttk.Button(controls, text="Settings", command=self.open_settings).pack(side="left", padx=8)
         ttk.Button(controls, text="Save configuration", command=self.save).pack(side="left")
         ttk.Button(controls, text="Gameplay sessions", command=self.open_sessions).pack(side="left", padx=8)
+        ttk.Button(controls, text="Music rules", command=self.open_music_rules).pack(side="left")
+        ttk.Label(logs, textvariable=self.scenario_music_status, foreground="#555").pack(anchor="w", pady=(8, 0))
         history_frame = ttk.LabelFrame(outer, text="Gameplay event timeline", padding=10)
         history_frame.pack(fill="both", expand=True, pady=(6, 0))
         history_controls = ttk.Frame(history_frame)
@@ -147,6 +163,7 @@ class DetectorApp:
                         self.pixel_rgb.set("RGB: —")
                     self.pixel_info.set(f"Coordinate: {value.x}, {value.y}" if value.x is not None else "Coordinate: not configured")
                     self.pixel_match.set(value.error or ("Color matched" if value.within_tolerance else "No unique color match"))
+                    self._update_scenario_music()
                 elif kind == "music":
                     was_in_final_stand = self.engine.state.in_final_stand
                     self.engine.update_music(value)
@@ -155,6 +172,7 @@ class DetectorApp:
                     self.log_match.set(f"Detected: {value.identifier} ({value.label})")
                     if not was_in_final_stand:
                         self._record_event("Final Stand", "Final Stand entered", f"{value.identifier} — {value.label}")
+                    self._update_scenario_music()
                 elif kind == "level":
                     previous_level = self.engine.state.level
                     was_in_final_stand = self.engine.state.in_final_stand
@@ -169,6 +187,7 @@ class DetectorApp:
                             self._record_event("Final Stand", "Final Stand ended", f"Level advanced to {self.engine.state.level}")
                     elif value is None:
                         self.music_value.set("No Final Stand detected")
+                    self._update_scenario_music()
                 elif kind == "difficulty":
                     previous_difficulty = getattr(self, "_current_difficulty", None)
                     self._current_difficulty = value
@@ -179,6 +198,7 @@ class DetectorApp:
                         event_name = "Difficulty detected" if previous_difficulty is None else "Difficulty changed"
                         details = value if previous_difficulty is None else f"{previous_difficulty} → {value}"
                         self._record_event("Difficulty", event_name, details)
+                    self._update_scenario_music()
                 elif kind == "status":
                     self.log_status.set(value.message)
                     self.log_path.set(value.path or "No log selected")
@@ -235,6 +255,7 @@ class DetectorApp:
         self._active_log_token = session_token
         self._current_difficulty = None
         self.difficulty_value.set("Not detected")
+        self._update_scenario_music()
         self.sessions.on_log_connected(session_token)
         self._record_event("Connection", "Roblox connected", normalized or "Active log detected")
 
@@ -248,6 +269,196 @@ class DetectorApp:
         self._active_log_token = None
         self._current_difficulty = None
         self.difficulty_value.set("Not detected")
+        self._update_scenario_music()
+
+    def _set_music_rule_status(self, message):
+        self.scenario_music_status.set(f"Scenario music: {message}")
+
+    def _update_scenario_music(self):
+        if self.scenario_music is None:
+            return
+        phase = self.engine.state.phase
+        if phase not in PHASES:
+            phase = None
+        difficulty = getattr(self, "_current_difficulty", None)
+        self.scenario_music.update(self.engine.state.in_final_stand, difficulty, phase)
+
+    def open_music_rules(self):
+        window = tk.Toplevel(self.root)
+        window.title("Scenario music rules")
+        window.geometry("760x430")
+        window.minsize(600, 340)
+        outer = ttk.Frame(window, padding=12)
+        outer.pack(fill="both", expand=True)
+        ttk.Label(
+            outer,
+            text="Choose local MP3 or WAV files. The first enabled rule that matches the current game state plays.",
+            wraplength=720,
+        ).pack(anchor="w", pady=(0, 10))
+        columns = ("enabled", "scenario", "track")
+        tree = ttk.Treeview(outer, columns=columns, show="headings", height=12)
+        tree.heading("enabled", text="ENABLED")
+        tree.heading("scenario", text="SCENARIO")
+        tree.heading("track", text="AUDIO FILE")
+        tree.column("enabled", width=75, stretch=False)
+        tree.column("scenario", width=300, stretch=True)
+        tree.column("track", width=300, stretch=True)
+        tree.pack(fill="both", expand=True)
+        def describe(rule):
+            conditions = []
+            if rule.get("final_stand") == "yes":
+                conditions.append("Final Stand")
+            elif rule.get("final_stand") == "no":
+                conditions.append("Not Final Stand")
+            difficulty = rule.get("difficulty", "").strip()
+            if difficulty:
+                conditions.append(f"Difficulty: {difficulty}")
+            if rule.get("phase", "any") != "any":
+                conditions.append(f"Phase: {rule['phase']}")
+            return " + ".join(conditions) or "Any scenario"
+        def refresh(select_id=None):
+            for row in tree.get_children():
+                tree.delete(row)
+            for rule in self.config.get("music_rules", []):
+                tree.insert("", "end", iid=rule["id"], values=(
+                    "Yes" if rule.get("enabled", True) else "No",
+                    describe(rule),
+                    Path(rule.get("audio_path", "")).name,
+                ))
+            if select_id and tree.exists(select_id):
+                tree.selection_set(select_id)
+        def edit_rule(existing=None):
+            rule = dict(existing or {})
+            dialog = tk.Toplevel(window)
+            dialog.title("Edit music rule" if existing else "Add music rule")
+            dialog.geometry("560x390")
+            dialog.transient(window)
+            dialog.grab_set()
+            body = ttk.Frame(dialog, padding=14)
+            body.pack(fill="both", expand=True)
+            name_var = tk.StringVar(value=rule.get("name", ""))
+            path_var = tk.StringVar(value=rule.get("audio_path", ""))
+            final_var = tk.StringVar(value={
+                "yes": "In Final Stand", "no": "Not in Final Stand"
+            }.get(rule.get("final_stand", "any"), "Any"))
+            difficulty_var = tk.StringVar(value=rule.get("difficulty", ""))
+            phase_var = tk.StringVar(value=rule.get("phase", "any"))
+            enabled_var = tk.BooleanVar(value=rule.get("enabled", True))
+            stop_var = tk.BooleanVar(value=rule.get("stop_on_exit", True))
+            ttk.Label(body, text="Rule name").grid(row=0, column=0, sticky="w", pady=5)
+            ttk.Entry(body, textvariable=name_var).grid(row=0, column=1, sticky="ew", pady=5)
+            ttk.Label(body, text="Audio file").grid(row=1, column=0, sticky="w", pady=5)
+            file_row = ttk.Frame(body)
+            file_row.grid(row=1, column=1, sticky="ew", pady=5)
+            ttk.Entry(file_row, textvariable=path_var).pack(side="left", fill="x", expand=True)
+            def browse():
+                selected = filedialog.askopenfilename(
+                    parent=dialog,
+                    title="Choose a local audio file",
+                    filetypes=(("Supported audio", "*.mp3 *.wav"), ("MP3", "*.mp3"), ("WAV", "*.wav")),
+                )
+                if selected:
+                    path_var.set(selected)
+                    if not name_var.get().strip():
+                        name_var.set(Path(selected).stem)
+            ttk.Button(file_row, text="Browse…", command=browse).pack(side="left", padx=(6, 0))
+            ttk.Label(body, text="Final Stand").grid(row=2, column=0, sticky="w", pady=5)
+            ttk.Combobox(body, textvariable=final_var, state="readonly",
+                         values=("Any", "In Final Stand", "Not in Final Stand")).grid(row=2, column=1, sticky="ew", pady=5)
+            ttk.Label(body, text="Difficulty (blank = any)").grid(row=3, column=0, sticky="w", pady=5)
+            ttk.Entry(body, textvariable=difficulty_var).grid(row=3, column=1, sticky="ew", pady=5)
+            ttk.Label(body, text="Gameplay phase").grid(row=4, column=0, sticky="w", pady=5)
+            ttk.Combobox(body, textvariable=phase_var, state="readonly",
+                         values=("any",) + PHASES).grid(row=4, column=1, sticky="ew", pady=5)
+            ttk.Checkbutton(body, text="Enabled", variable=enabled_var).grid(row=5, column=1, sticky="w", pady=5)
+            ttk.Checkbutton(body, text="Stop this track when the scenario no longer matches",
+                            variable=stop_var).grid(row=6, column=1, sticky="w", pady=5)
+            body.columnconfigure(1, weight=1)
+            def save_rule():
+                name = name_var.get().strip()
+                audio_path = path_var.get().strip()
+                difficulty = difficulty_var.get().strip()
+                if not name or len(name) > 80:
+                    messagebox.showerror("Invalid rule", "Enter a rule name (1–80 characters).", parent=dialog)
+                    return
+                if not audio_path or Path(audio_path).suffix.casefold() not in {".mp3", ".wav"}:
+                    messagebox.showerror("Invalid audio file", "Choose a local MP3 or WAV file.", parent=dialog)
+                    return
+                if len(difficulty) > 80:
+                    messagebox.showerror("Invalid difficulty", "Difficulty must be 80 characters or fewer.", parent=dialog)
+                    return
+                if self.scenario_music is None:
+                    messagebox.showerror("Playback unavailable", "Scenario music playback requires Windows.", parent=dialog)
+                    return
+                final_value = {"Any": "any", "In Final Stand": "yes", "Not in Final Stand": "no"}[final_var.get()]
+                updated = {
+                    "id": rule.get("id") or uuid.uuid4().hex,
+                    "name": name,
+                    "audio_path": audio_path,
+                    "enabled": bool(enabled_var.get()),
+                    "final_stand": final_value,
+                    "difficulty": difficulty,
+                    "phase": phase_var.get() if phase_var.get() in ("any",) + PHASES else "any",
+                    "stop_on_exit": bool(stop_var.get()),
+                }
+                rules = self.config.setdefault("music_rules", [])
+                if existing:
+                    for index, item in enumerate(rules):
+                        if item.get("id") == existing.get("id"):
+                            rules[index] = updated
+                            break
+                else:
+                    rules.append(updated)
+                self.config["music_rules"] = rules[:100]
+                self.scenario_music.set_rules(self.config["music_rules"])
+                self.save(silent=True)
+                refresh(updated["id"])
+                self._update_scenario_music()
+                dialog.destroy()
+            buttons = ttk.Frame(body)
+            buttons.grid(row=7, column=0, columnspan=2, sticky="e", pady=(14, 0))
+            ttk.Button(buttons, text="Cancel", command=dialog.destroy).pack(side="right")
+            ttk.Button(buttons, text="Save rule", command=save_rule).pack(side="right", padx=8)
+        def selected_rule():
+            selection = tree.selection()
+            if not selection:
+                return None
+            return next((r for r in self.config.get("music_rules", []) if r.get("id") == selection[0]), None)
+        def add():
+            edit_rule()
+        def edit():
+            rule = selected_rule()
+            if rule:
+                edit_rule(rule)
+        def remove():
+            rule = selected_rule()
+            if not rule:
+                return
+            if not messagebox.askyesno("Remove music rule", f"Remove '{rule.get('name')}'?", parent=window):
+                return
+            self.config["music_rules"] = [r for r in self.config.get("music_rules", []) if r.get("id") != rule["id"]]
+            self.scenario_music.set_rules(self.config["music_rules"])
+            self.save(silent=True)
+            refresh()
+            self._update_scenario_music()
+        def toggle_enabled():
+            rule = selected_rule()
+            if not rule:
+                return
+            rule["enabled"] = not rule.get("enabled", True)
+            self.scenario_music.set_rules(self.config["music_rules"])
+            self.save(silent=True)
+            refresh(rule["id"])
+            self._update_scenario_music()
+        buttons = ttk.Frame(outer)
+        buttons.pack(fill="x", pady=(10, 0))
+        ttk.Button(buttons, text="Add rule", command=add).pack(side="left")
+        ttk.Button(buttons, text="Edit", command=edit).pack(side="left", padx=6)
+        ttk.Button(buttons, text="Enable / disable", command=toggle_enabled).pack(side="left")
+        ttk.Button(buttons, text="Remove", command=remove).pack(side="left", padx=6)
+        ttk.Button(buttons, text="Close", command=window.destroy).pack(side="right")
+        tree.bind("<Double-1>", lambda _event: edit())
+        refresh()
 
     def open_sessions(self):
         window = tk.Toplevel(self.root)
@@ -599,6 +810,11 @@ class DetectorApp:
             self.log_monitor.stop()
             self._end_log_session("Log monitoring stopped")
             self.sessions.close_current("Application closed")
+        if self.scenario_music is not None:
+            try:
+                self.scenario_music.stop()
+            except Exception:
+                pass
         self.root.destroy()
 
     def run(self):
