@@ -105,7 +105,7 @@ class RobloxLogMonitor:
             combined = self._partial + chunk
             lines = combined.splitlines(keepends=True)
             self._partial = ""
-            if lines and not lines[-1].endswith(("\\n", "\\r")):
+            if lines and not lines[-1].endswith(("\n", "\r")):
                 self._partial = lines.pop()
             for line in lines:
                 level = parse_bloxstrap_level(line)
