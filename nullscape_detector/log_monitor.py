@@ -5,6 +5,7 @@ from pathlib import Path
 import os
 import threading
 import time
+import uuid
 from typing import Callable
 
 from .log_parser import MusicMatch, identify_final_stand, parse_bloxstrap_level
@@ -18,6 +19,7 @@ class LogStatus:
     last_match_time: float | None = None
     last_activity: float | None = None
     current_level: int | None = None
+    session_id: str | None = None
 
 
 class RobloxLogMonitor:
@@ -69,6 +71,7 @@ class RobloxLogMonitor:
 
     def _switch_file(self, path: Path) -> None:
         self._path = path
+        self.status.session_id = uuid.uuid4().hex
         self._offset = 0
         self._partial = ""
         self.status.current_level = None
