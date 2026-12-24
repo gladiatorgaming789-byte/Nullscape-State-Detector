@@ -5,6 +5,7 @@ A Windows desktop utility that combines three independent signals from Nullscape
 - **Pixel detector:** identifies Regular Round, Collapse, or Collecting Pylons by sampling one configured screen pixel.
 - **Final Stand music detector:** watches Roblox CreatorOutput log messages for `FindYourFlame` and `ItDoesntEndHere`.
 - **Level detector:** extracts the current numeric level from BloxstrapRPC rich-presence messages, such as `"state":"Level 41"`.
+- **Difficulty detector:** extracts the difficulty from BloxstrapRPC `data.details`, such as `"Nullscape - Casual Multiplayer"`.
 
 The three signals are displayed separately. Music detection does not overwrite the pixel phase, and the level is read from rich presence rather than inferred from either of the other signals.
 
@@ -52,9 +53,9 @@ The app also parses BloxstrapRPC messages in CreatorOutput, for example:
 [FLog::CreatorOutput] [BloxstrapRPC] {"command":"SetRichPresence","data":{"details":"Nullscape - Casual Multiplayer","startTime":1798136451,"state":"Level 41"}}
 ```
 
-Only a valid `SetRichPresence` JSON message with a `data.state` value matching `Level N` is accepted. Malformed JSON, unrelated RPC commands, other log categories, and non-level presence states are ignored. The GUI shows the latest level separately and clears it when the active Roblox log session changes. Repeated updates for the same level do not generate duplicate level events.
+Only a valid `SetRichPresence` JSON message is accepted. The level parser requires `data.state` to match `Level N`; the difficulty parser requires `data.details` to match `Nullscape - <difficulty> Multiplayer` (case-insensitive). Malformed JSON, unrelated RPC commands, other log categories, and non-level presence states are ignored. The GUI shows the latest level separately and clears it when the active Roblox log session changes. Repeated updates for the same level do not generate duplicate level events.
 
-The app checks the standard Roblox log directories under `%LOCALAPPDATA%\Roblox\logs` and `%USERPROFILE%\AppData\Local\Roblox\logs`, selects the most recently modified log, and tails appended lines.
+The monitor detects same-path log replacement and truncation as new sessions, retries temporary file-access failures, and reports a quiet log without incorrectly declaring Roblox disconnected. Quiet output alone is not treated as proof of disconnection. The app checks the standard Roblox log directories under `%LOCALAPPDATA%\Roblox\logs` and `%USERPROFILE%\AppData\Local\Roblox\logs`, selects the most recently modified log, and tails appended lines.
 
 If Roblox is installed in a non-standard configuration, use **Settings → Add log folder**. The app does not modify Roblox files.
 
@@ -65,6 +66,7 @@ The main window includes a live, filterable event timeline. It records:
 - Phase transitions detected by the calibrated pixel.
 - Final Stand entry when a recognized music identifier first appears, and exit when a level change ends the detected state.
 - Numeric level changes from BloxstrapRPC.
+- Difficulty detection and changes from BloxstrapRPC.
 - Roblox log connection, disconnection, monitoring stop, and log-session changes.
 
 Events are saved automatically to `event_history.json` beside the application. Each Roblox log session receives its own session identifier, including when Roblox rotates or replaces a log file at the same path. The timeline displays a shortened session identifier so events from different runs can be distinguished. History is capped at 2,000 events, displays the newest 500 matching entries, and can be filtered by category or cleared from the GUI. The history file is local and excluded from Git.
@@ -82,7 +84,7 @@ Events are saved automatically to `event_history.json` beside the application. E
 py -m unittest discover -s tests -v
 ```
 
-Tests cover the actual timestamp/thread-prefixed Roblox log line, exact category matching, both music identifiers, BloxstrapRPC level extraction and invalid payload handling, RGB matching, configuration validation, event-history persistence and bounds, clearing/corrupt-history handling, and immutable log-session status snapshots. They do not require Roblox or a display capture session.
+Tests cover the actual timestamp/thread-prefixed Roblox log line, exact category matching, both music identifiers, BloxstrapRPC level extraction and invalid payload handling, RGB matching, configuration validation, event-history persistence and bounds, clearing/corrupt-history handling, and immutable log-session status snapshots, difficulty extraction, and quiet-log health reporting. They do not require Roblox or a display capture session.
 
 ## Troubleshooting
 
