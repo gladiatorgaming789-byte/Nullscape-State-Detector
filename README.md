@@ -88,7 +88,7 @@ Use **Music rules** in the main window to make the app play a local soundtrack w
 - **Gameplay phase:** Any
 - **Audio file:** your local copy of the track you want to hear
 
-The rule matches only when all specified conditions are true. Difficulty matching is case-insensitive and exact after trimming whitespace. A blank difficulty and **Any** phase do not constrain the rule. Rules are checked from top to bottom; the first enabled match wins. A track starts when its rule becomes active, not on every repeated log or pixel update. By default, it stops when the scenario no longer matches; that behavior can be disabled per rule.
+The rule matches only when all specified conditions are true. Difficulty matching is case-insensitive and exact after trimming whitespace. A blank difficulty and **Any** phase do not constrain the rule. Rules are checked from top to bottom; the first enabled match wins. A track starts when its rule becomes active, not on every repeated log or pixel update. Tracks loop by default while the scenario remains active. By default, playback stops when the scenario no longer matches; looping and stop-on-exit can each be changed per rule.
 
 Audio files are selected from your computer; the app does not download or bundle music. Windows playback currently supports local MP3 and WAV files through the built-in Windows Media Control Interface. If the selected file is moved, deleted, or unsupported by Windows' media components, the status line reports the playback error. Rules are stored in the existing local config.json, which remains excluded from Git.
 
@@ -106,7 +106,7 @@ A temporary log disconnect can be joined to the existing session when fresh leve
 py -m unittest discover -s tests -v
 ```
 
-Tests cover the actual timestamp/thread-prefixed Roblox log line, exact category matching, both music identifiers, BloxstrapRPC level extraction and invalid payload handling, RGB matching, configuration validation, event-history persistence and bounds, clearing/corrupt-history handling, immutable log-session status snapshots, difficulty extraction, quiet-log health reporting, gameplay-session lifecycle, reconnect, phase-duration, persistence, and crash-recovery behavior, and scenario-music rule matching, transitions, and configuration validation. They do not require Roblox or a display capture session.
+Tests cover the actual timestamp/thread-prefixed Roblox log line, exact category matching, both music identifiers, BloxstrapRPC level extraction and invalid payload handling, RGB matching, configuration validation, event-history persistence and bounds, clearing/corrupt-history handling, immutable log-session status snapshots, difficulty extraction, quiet-log health reporting, gameplay-session lifecycle, reconnect, phase-duration, persistence, and crash-recovery behavior, and scenario-music rule matching, transitions, looping preferences, and configuration validation. They do not require Roblox or a display capture session.
 
 ## Troubleshooting
 
