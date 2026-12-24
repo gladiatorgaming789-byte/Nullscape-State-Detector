@@ -17,7 +17,7 @@ class DetectorApp:
     def __init__(self):
         self.root = tk.Tk()
         self.root.title("Nullscape State Detector")
-        self.root.geometry("760x570")
+        self.root.geometry("900x590")
         self.root.minsize(650, 480)
         self.config = load_config()
         self.events: queue.Queue = queue.Queue()
@@ -45,7 +45,7 @@ class DetectorApp:
         top = ttk.Frame(outer)
         top.pack(fill="x", pady=(0, 10))
         self.phase_value = self._status_card(top, "GAMEPLAY PHASE", "Waiting for pixel signal")
-        self.music_value = self._status_card(top, "FINAL STAND MUSIC", "No identifier detected")
+        self.music_value = self._status_card(top, "FINAL STAND MUSIC", "No identifier detected")\n        self.level_value = self._status_card(top, "ROBLOX LEVEL", "No level detected")
 
         pixel = ttk.LabelFrame(outer, text="Pixel detector", padding=12)
         pixel.pack(fill="x", pady=6)
@@ -103,7 +103,7 @@ class DetectorApp:
                     self.engine.update_music(value)
                     self.music_value.set(self.engine.state.music)
                     self.log_match.set(f"Last match: {value.identifier} ({value.label})")
-                elif kind == "status":
+                elif kind == "level":\n                    self.engine.update_level(value)\n                    self.level_value.set(self.engine.state.level)\n                elif kind == "status":
                     self.log_status.set(value.message)
                     self.log_path.set(value.path or "No log selected")
         except queue.Empty:
