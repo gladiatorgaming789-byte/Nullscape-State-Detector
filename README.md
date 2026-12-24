@@ -78,13 +78,22 @@ Events are saved automatically to `event_history.json` beside the application. E
 - If a source stops updating, its status is marked stale/unavailable rather than silently treated as a new state.
 - Settings are saved to `config.json` beside the application. This file is excluded from Git.
 
+
+## Gameplay session intelligence
+
+The **Gameplay sessions** window stores session summaries separately in \`gameplay_sessions.json\`. A gameplay session is created only after the app has observed both a valid BloxstrapRPC level and a recognized Nullscape difficulty while connected to a Roblox log. A Roblox log connection by itself is not treated as proof that gameplay has started.
+
+Each session tracks its starting and ending observed level, difficulty changes, level progression, time spent in each detected phase, Final Stand music entries, and a compact event history. Session data is written atomically and capped at 500 records. If the app closes unexpectedly, a saved active record is recovered as **unconfirmed** rather than silently discarded.
+
+A temporary log disconnect can be joined to the existing session when the same level and difficulty return within the 120-second reconnect window. A changed context or a longer interruption starts a separate record. This is a best-effort heuristic: the current RPC format does not provide a documented, reliable gameplay-session end signal, so disconnects, log rotation, and application shutdown are explicitly marked as **unconfirmed**. Phase duration totals include only periods for which the pixel detector successfully identified a phase; time while the phase is unknown is not assigned to a category.
+
 ## Tests
 
 ```powershell
 py -m unittest discover -s tests -v
 ```
 
-Tests cover the actual timestamp/thread-prefixed Roblox log line, exact category matching, both music identifiers, BloxstrapRPC level extraction and invalid payload handling, RGB matching, configuration validation, event-history persistence and bounds, clearing/corrupt-history handling, and immutable log-session status snapshots, difficulty extraction, and quiet-log health reporting. They do not require Roblox or a display capture session.
+Tests cover the actual timestamp/thread-prefixed Roblox log line, exact category matching, both music identifiers, BloxstrapRPC level extraction and invalid payload handling, RGB matching, configuration validation, event-history persistence and bounds, clearing/corrupt-history handling, immutable log-session status snapshots, difficulty extraction, quiet-log health reporting, and gameplay-session lifecycle, reconnect, phase-duration, persistence, and crash-recovery behavior. They do not require Roblox or a display capture session.
 
 ## Troubleshooting
 
