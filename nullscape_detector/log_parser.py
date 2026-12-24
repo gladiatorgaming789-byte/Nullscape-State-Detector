@@ -6,8 +6,8 @@ import re
 
 # Match the exact category. This deliberately excludes DFLog::CreatorOutput
 # and FLog::CreatorWarning, which are different Roblox log channels.
-_CREATOR_OUTPUT_RE = re.compile(r"(?<![A-Za-z0-9_])\\[FLog::CreatorOutput\\]\\s*(.*)$")
-_LEVEL_RE = re.compile(r"^Level\\s+(\\d+)$", re.IGNORECASE)
+_CREATOR_OUTPUT_RE = re.compile(r"(?<![A-Za-z0-9_])\[FLog::CreatorOutput\]\s*(.*)$")
+_LEVEL_RE = re.compile(r"^Level\s+(\d+)$", re.IGNORECASE)
 _BLOXSTRAP_MARKER = "[BloxstrapRPC]"
 IDENTIFIERS = {
     "FindYourFlame": "Final Stand (levels 15–29)",
@@ -23,7 +23,7 @@ class MusicMatch:
 
 def parse_creator_output(line: str) -> str | None:
     """Return the payload from an exact [FLog::CreatorOutput] log entry."""
-    match = _CREATOR_OUTPUT_RE.search(line.rstrip("\\r\\n"))
+    match = _CREATOR_OUTPUT_RE.search(line.rstrip("\r\n"))
     if match is None:
         return None
     return match.group(1).strip()
