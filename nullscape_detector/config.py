@@ -21,6 +21,7 @@ def default_config() -> dict[str, Any]:
     return {
         "version": 1,
         "log_folders": list(dict.fromkeys(candidates)),
+        "music_rules": [],
         "pixel": {
             "x": None,
             "y": None,
@@ -47,6 +48,44 @@ def validate_config(raw: Any) -> dict[str, Any]:
     folders = raw.get("log_folders", base["log_folders"])
     if isinstance(folders, list):
         base["log_folders"] = list(dict.fromkeys(str(p) for p in folders if isinstance(p, str) and p.strip()))
+    raw_rules = raw.get("music_rules", [])
+    if isinstance(raw_rules, list):
+        clean_rules = []
+        seen_ids = set()
+        for item in raw_rules[:100]:
+            if not isinstance(item, dict):
+                continue
+            rule_id = item.get("id")
+            name = item.get("name")
+            audio_path = item.get("audio_path")
+            if not isinstance(rule_id, str) or not rule_id.strip() or rule_id in seen_ids:
+                continue
+            if not isinstance(name, str) or not name.strip() or len(name.strip()) > 80:
+                continue
+            if not isinstance(audio_path, str) or not audio_path.strip() or len(audio_path) > 2048:
+                continue
+            final_stand = item.get("final_stand", "any")
+            if final_stand not in {"any", "yes", "no"}:
+                final_stand = "any"
+            difficulty = item.get("difficulty", "")
+            if not isinstance(difficulty, str):
+                difficulty = ""
+            difficulty = difficulty.strip()[:80]
+            phase = item.get("phase", "any")
+            if phase != "any" and phase not in PHASES:
+                phase = "any"
+            clean_rules.append({
+                "id": rule_id,
+                "name": name.strip(),
+                "audio_path": audio_path.strip(),
+                "enabled": item.get("enabled") is not False,
+                "final_stand": final_stand,
+                "difficulty": difficulty,
+                "phase": phase,
+                "stop_on_exit": item.get("stop_on_exit") is not False,
+            })
+            seen_ids.add(rule_id)
+        base["music_rules"] = clean_rules
     pixel = raw.get("pixel", {})
     if not isinstance(pixel, dict):
         pixel = {}
