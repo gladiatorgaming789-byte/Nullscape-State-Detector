@@ -1,0 +1,61 @@
+import unittest
+
+from nullscape_detector.config import PHASES, default_config, validate_config
+
+
+class ScenarioMusicConfigTests(unittest.TestCase):
+    def test_default_configuration_has_no_music_rules(self):
+        self.assertEqual(default_config()["music_rules"], [])
+
+    def test_valid_rule_is_preserved_and_normalized(self):
+        raw = {
+            "music_rules": [{
+                "id": "  extreme-final  ",
+                "name": "  Find Your Spark  ",
+                "audio_path": r"C:\Music\Find Your Spark.mp3",
+                "enabled": True,
+                "final_stand": "yes",
+                "difficulty": " Extreme ",
+                "phase": "Collapse",
+                "stop_on_exit": True,
+            }]
+        }
+        rules = validate_config(raw)["music_rules"]
+        self.assertEqual(len(rules), 1)
+        self.assertEqual(rules[0]["id"], "extreme-final")
+        self.assertEqual(rules[0]["name"], "Find Your Spark")
+        self.assertEqual(rules[0]["difficulty"], "Extreme")
+        self.assertEqual(rules[0]["phase"], "Collapse")
+
+    def test_invalid_and_duplicate_rules_are_discarded(self):
+        base = {
+            "id": "same",
+            "name": "Track",
+            "audio_path": "track.mp3",
+            "final_stand": "yes",
+            "phase": PHASES[0],
+        }
+        raw = {"music_rules": [
+            base,
+            dict(base),
+            {"id": "bad", "name": "No path", "audio_path": ""},
+            {"id": "unhashable", "name": "Bad condition", "audio_path": "x.mp3", "final_stand": []},
+        ]}
+        rules = validate_config(raw)["music_rules"]
+        self.assertEqual(len(rules), 1)
+        self.assertEqual(rules[0]["id"], "same")
+
+    def test_invalid_phase_and_final_stand_fall_back_to_any(self):
+        rules = validate_config({"music_rules": [{
+            "id": "one",
+            "name": "One",
+            "audio_path": "one.wav",
+            "final_stand": "sometimes",
+            "phase": "Unknown",
+        }]})["music_rules"]
+        self.assertEqual(rules[0]["final_stand"], "any")
+        self.assertEqual(rules[0]["phase"], "any")
+
+
+if __name__ == "__main__":
+    unittest.main()
