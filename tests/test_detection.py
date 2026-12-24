@@ -3,10 +3,9 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from nullscape_detector.config import PHASES, default_config, validate_config
 from nullscape_detector.event_history import EventHistory
 from nullscape_detector.log_monitor import RobloxLogMonitor
-
-from nullscape_detector.config import PHASES, default_config, validate_config
 from nullscape_detector.log_parser import (
     identify_final_stand,
     parse_bloxstrap_level,
