@@ -277,6 +277,10 @@ class DetectorApp:
             tree.heading(key, text=label)
             tree.column(key, width=width, minwidth=55, stretch=key == "difficulty")
         tree.pack(fill="both", expand=True)
+        filter_var = tk.StringVar()
+        ttk.Label(left, text="Search sessions").pack(anchor="w", pady=(0, 3))
+        filter_entry = ttk.Entry(left, textvariable=filter_var)
+        filter_entry.pack(fill="x", pady=(0, 6))
         detail = tk.Text(right, wrap="word", height=20, state="disabled")
         detail.pack(fill="both", expand=True)
         sessions = self.sessions.sessions
@@ -299,16 +303,31 @@ class DetectorApp:
             seconds = max(0, int((end - start).total_seconds()))
             return f"{seconds // 3600:02}:{(seconds % 3600) // 60:02}:{seconds % 60:02}"
         for item in sessions:
-            sid = item["id"]
-            by_id[sid] = item
-            started = item.get("started_at", "")
-            tree.insert("", "end", iid=sid, values=(
-                started.replace("T", " ")[:19],
-                item.get("start_level", "—"),
-                item.get("difficulty", "—"),
-                duration(item),
-                "ACTIVE" if item.get("active") else ("UNCONFIRMED" if not item.get("complete") else "COMPLETE"),
-            ))
+            by_id[item["id"]] = item
+        def render_rows(*_args):
+            query = filter_var.get().strip().casefold()
+            for row in tree.get_children():
+                tree.delete(row)
+            for item in sessions:
+                searchable = " ".join(str(value) for value in (
+                    item.get("started_at", ""), item.get("start_level", ""),
+                    item.get("end_level", ""), item.get("difficulty", ""),
+                    item.get("end_reason", ""),
+                    " ".join(str(event.get("event", "")) + " " + str(event.get("details", "")) for event in item.get("events", [])),
+                )).casefold()
+                if query and query not in searchable:
+                    continue
+                sid = item["id"]
+                started = item.get("started_at", "")
+                tree.insert("", "end", iid=sid, values=(
+                    started.replace("T", " ")[:19],
+                    item.get("start_level", "—"),
+                    item.get("difficulty", "—"),
+                    duration(item),
+                    "ACTIVE" if item.get("active") else ("UNCONFIRMED" if not item.get("complete") else "COMPLETE"),
+                ))
+        filter_var.trace_add("write", render_rows)
+        render_rows()
         def show_details(_event=None):
             selection = tree.selection()
             if not selection:
@@ -328,7 +347,8 @@ class DetectorApp:
                 "TIME IN PHASES",
             ]
             for phase, seconds in item.get("phase_seconds", {}).items():
-                lines.append(f"  {phase}: {int(seconds)}s")
+                count = item.get("phase_counts", {}).get(phase, 0)
+                lines.append(f"  {phase}: {int(seconds)}s · {count} detections")
             lines.extend(["", "DIFFICULTY HISTORY"])
             lines.extend(f"  {entry.get('timestamp', '')[:19]}  {entry.get('value', '')}" for entry in item.get("difficulty_history", []))
             lines.extend(["", "LEVEL PROGRESSION"])
