@@ -45,7 +45,8 @@ class DetectorApp:
         top = ttk.Frame(outer)
         top.pack(fill="x", pady=(0, 10))
         self.phase_value = self._status_card(top, "GAMEPLAY PHASE", "Waiting for pixel signal")
-        self.music_value = self._status_card(top, "FINAL STAND MUSIC", "No identifier detected")\n        self.level_value = self._status_card(top, "ROBLOX LEVEL", "No level detected")
+        self.music_value = self._status_card(top, "FINAL STAND MUSIC", "No identifier detected")
+        self.level_value = self._status_card(top, "ROBLOX LEVEL", "No level detected")
 
         pixel = ttk.LabelFrame(outer, text="Pixel detector", padding=12)
         pixel.pack(fill="x", pady=6)
