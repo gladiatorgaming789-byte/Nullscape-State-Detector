@@ -297,7 +297,7 @@ class DetectorApp:
                 return None
         def duration(item):
             start = parse_stamp(item.get("started_at"))
-            end = parse_stamp(item.get("ended_at") or item.get("last_updated"))
+            end = datetime.datetime.now(datetime.timezone.utc) if item.get("active") else parse_stamp(item.get("ended_at") or item.get("last_updated"))
             if start is None or end is None:
                 return "—"
             seconds = max(0, int((end - start).total_seconds()))
@@ -346,7 +346,11 @@ class DetectorApp:
                 "",
                 "TIME IN PHASES",
             ]
-            for phase, seconds in item.get("phase_seconds", {}).items():
+            phase_totals = dict(item.get("phase_seconds", {}))
+            if item.get("active") and item.get("last_phase") and item.get("last_phase_at") is not None:
+                phase = item["last_phase"]
+                phase_totals[phase] = float(phase_totals.get(phase, 0.0)) + max(0.0, time.time() - float(item["last_phase_at"]))
+            for phase, seconds in phase_totals.items():
                 count = item.get("phase_counts", {}).get(phase, 0)
                 lines.append(f"  {phase}: {int(seconds)}s · {count} detections")
             lines.extend(["", "DIFFICULTY HISTORY"])
