@@ -11,7 +11,7 @@ from .config import PHASES
 
 
 class AudioPlayer(Protocol):
-    def play(self, path: str) -> None: ...
+    def play(self, path: str, loop: bool = True) -> None: ...
     def stop(self) -> None: ...
 
 
@@ -53,7 +53,7 @@ class WindowsMciPlayer:
             finally:
                 self._opened = False
 
-    def play(self, path: str) -> None:
+    def play(self, path: str, loop: bool = True) -> None:
         candidate = Path(path).expanduser()
         if not candidate.is_file():
             raise MusicPlaybackError(f"Audio file not found: {candidate}")
@@ -75,7 +75,7 @@ class WindowsMciPlayer:
             self._send(f'open "{resolved}" type {device_type} alias {self._alias}')
             self._opened = True
             try:
-                self._send(f"play {self._alias}")
+                self._send(f"play {self._alias}" + (" repeat" if loop else ""))
             except Exception:
                 self._close_locked()
                 raise
@@ -102,7 +102,7 @@ class ScenarioMusicManager:
         self.rules = [dict(rule) for rule in rules]
         self.player = player
         self.on_status = on_status
-        self._last_signature: tuple[bool, str | None, str | None] | None = None
+        self._last_signature: tuple[bool, bool, str | None, str | None] | None = None
         self._matched_rule_id: str | None = None
         self._playing_rule_id: str | None = None
         self._lock = threading.RLock()
@@ -160,7 +160,7 @@ class ScenarioMusicManager:
             self._matched_rule_id = next_id
             if match is not None:
                 try:
-                    self.player.play(str(match["audio_path"]))
+                    self.player.play(str(match["audio_path"]), loop=bool(match.get("loop", True)))
                 except Exception as exc:
                     self._playing_rule_id = None
                     self._notify(f"Music rule '{match.get('name', 'Unnamed')}' failed: {exc}")
