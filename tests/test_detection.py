@@ -9,6 +9,7 @@ from nullscape_detector.log_monitor import RobloxLogMonitor
 from nullscape_detector.log_parser import (
     identify_final_stand,
     parse_bloxstrap_level,
+    parse_bloxstrap_difficulty,
     parse_creator_output,
 )
 from nullscape_detector.pixel_detector import identify_phase, match_rgb
@@ -69,6 +70,21 @@ class LogParserTests(unittest.TestCase):
         self.assertEqual(parse_bloxstrap_level(base + '{"command":"SetRichPresence","data":{"state":"Level 7"}}'), 7)
         self.assertIsNone(parse_bloxstrap_level(base + '{"command":"SetRichPresence","data":{"state":"In lobby"}}'))
         self.assertIsNone(parse_bloxstrap_level(base + '{"command":"Other","data":{"state":"Level 7"}}'))
+
+
+    def test_extracts_difficulty_from_bloxstrap_rpc_details(self):
+        line = (
+            '[FLog::CreatorOutput] [BloxstrapRPC] '
+            '{"command":"SetRichPresence","data":{"details":"Nullscape - Casual Multiplayer",'
+            '"state":"Level 41"}}'
+        )
+        self.assertEqual(parse_bloxstrap_difficulty(line), "Casual")
+
+    def test_difficulty_parser_rejects_unrelated_or_malformed_details(self):
+        prefix = '[FLog::CreatorOutput] [BloxstrapRPC] '
+        self.assertIsNone(parse_bloxstrap_difficulty(prefix + '{"command":"SetRichPresence","data":{"details":"Other - Casual Multiplayer"}}'))
+        self.assertIsNone(parse_bloxstrap_difficulty(prefix + '{"command":"SetRichPresence","data":{"details":"Nullscape - Casual"}}'))
+        self.assertIsNone(parse_bloxstrap_difficulty(prefix + '{bad json'))
 
     def test_level_parser_ignores_malformed_or_unrelated_lines(self):
         self.assertIsNone(parse_bloxstrap_level('[x] [FLog::CreatorOutput] [BloxstrapRPC] {bad json'))
@@ -135,6 +151,36 @@ class LogMonitorSessionTests(unittest.TestCase):
             status = next(value for kind, value in events if kind == "status")
             self.assertEqual(status.message, "Connected; reading active session log")
             self.assertIsNotNone(status.session_id)
+
+
+    def test_difficulty_and_level_are_processed_from_same_complete_rpc_line(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "Player.log"
+            path.write_text(
+                '[FLog::CreatorOutput] [BloxstrapRPC] {"command":"SetRichPresence","data":{"details":"Nullscape - Casual Multiplayer","state":"Level 41"}}\n',
+                encoding="utf-8",
+            )
+            events = []
+            monitor = RobloxLogMonitor([directory], lambda kind, value: events.append((kind, value)))
+            monitor._switch_file(path)
+            monitor._read_new()
+            self.assertIn(("difficulty", "Casual"), events)
+            self.assertIn(("level", 41), events)
+
+    def test_quiet_log_is_not_reported_as_disconnected(self):
+        import time
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "Player.log"
+            path.write_text("existing\n", encoding="utf-8")
+            events = []
+            monitor = RobloxLogMonitor([directory], lambda kind, value: events.append((kind, value)))
+            monitor._switch_file(path)
+            monitor._read_new()
+            monitor._last_output_monotonic = time.monotonic() - monitor.QUIET_AFTER_SECONDS - 1
+            monitor._read_new()
+            messages = [value.message for kind, value in events if kind == "status"]
+            self.assertIn("Connected; log is quiet (waiting for new lines)", messages)
+            self.assertNotIn("No Roblox log found", messages)
 
 
 class EventHistoryTests(unittest.TestCase):
