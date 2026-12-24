@@ -1,0 +1,38 @@
+from __future__ import annotations
+
+from dataclasses import dataclass
+import time
+
+from .log_parser import MusicMatch
+from .pixel_detector import PixelReading
+
+
+@dataclass
+class CombinedState:
+    phase: str = "Waiting for pixel signal"
+    music: str = "No Final Stand identifier detected"
+    pixel_updated: float | None = None
+    log_updated: float | None = None
+
+
+class StateEngine:
+    """Keeps gameplay phase and Final Stand music as independent signals."""
+
+    def __init__(self):
+        self.state = CombinedState()
+
+    def update_pixel(self, reading: PixelReading) -> CombinedState:
+        self.state.pixel_updated = reading.timestamp
+        self.state.phase = reading.phase or ("Pixel unavailable" if reading.error else "Unmatched / calibrate colors")
+        return self.state
+
+    def update_music(self, match: MusicMatch) -> CombinedState:
+        self.state.log_updated = time.time()
+        self.state.music = f"{match.label} — {match.identifier}"
+        return self.state
+
+    def age_label(self, timestamp: float | None) -> str:
+        if timestamp is None:
+            return "No reading yet"
+        age = max(0, int(time.time() - timestamp))
+        return "Just now" if age < 3 else f"{age}s ago"

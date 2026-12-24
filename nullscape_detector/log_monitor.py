@@ -1,0 +1,128 @@
+from __future__ import annotations
+
+from dataclasses import dataclass
+from pathlib import Path
+import os
+import threading
+import time
+from typing import Callable
+
+from .log_parser import MusicMatch, identify_final_stand
+
+
+@dataclass
+class LogStatus:
+    path: str | None = None
+    message: str = "Waiting for Roblox log"
+    last_match: MusicMatch | None = None
+    last_match_time: float | None = None
+    last_activity: float | None = None
+
+
+class RobloxLogMonitor:
+    def __init__(self, folders: list[str], callback: Callable[[str, object], None], poll_seconds: float = 0.6):
+        self.folders = folders
+        self.callback = callback
+        self.poll_seconds = max(0.2, poll_seconds)
+        self.status = LogStatus()
+        self._stop = threading.Event()
+        self._thread: threading.Thread | None = None
+        self._path: Path | None = None
+        self._offset = 0
+        self._partial = ""
+        self._identity: tuple[int, int] | None = None
+
+    def start(self) -> None:
+        if self._thread and self._thread.is_alive():
+            return
+        self._stop.clear()
+        self._thread = threading.Thread(target=self._run, name="RobloxLogMonitor", daemon=True)
+        self._thread.start()
+
+    def stop(self) -> None:
+        self._stop.set()
+        if self._thread and self._thread.is_alive():
+            self._thread.join(timeout=1.5)
+
+    def update_folders(self, folders: list[str]) -> None:
+        self.folders = list(folders)
+        self._path = None
+
+    def _find_active_log(self) -> Path | None:
+        found: list[tuple[float, Path]] = []
+        for folder in self.folders:
+            try:
+                directory = Path(os.path.expandvars(folder)).expanduser()
+                if not directory.is_dir():
+                    continue
+                for candidate in directory.glob("*.log"):
+                    try:
+                        stat = candidate.stat()
+                        if candidate.is_file():
+                            found.append((stat.st_mtime, candidate))
+                    except OSError:
+                        continue
+            except OSError:
+                continue
+        return max(found, key=lambda item: item[0])[1] if found else None
+
+    def _switch_file(self, path: Path) -> None:
+        self._path = path
+        self._offset = 0
+        self._partial = ""
+        try:
+            stat = path.stat()
+            self._identity = (stat.st_dev, stat.st_ino)
+            self.status.path = str(path)
+            self.status.message = "Connected; reading active session log"
+            self.callback("status", self.status)
+        except OSError:
+            self._identity = None
+
+    def _read_new(self) -> None:
+        path = self._path
+        if path is None:
+            return
+        try:
+            stat = path.stat()
+            identity = (stat.st_dev, stat.st_ino)
+            if identity != self._identity or stat.st_size < self._offset:
+                self._switch_file(path)
+            with path.open("r", encoding="utf-8", errors="replace", newline=None) as handle:
+                handle.seek(self._offset)
+                chunk = handle.read()
+                self._offset = handle.tell()
+            if not chunk:
+                return
+            self.status.last_activity = time.time()
+            self.status.message = "Receiving Roblox log output"
+            self.callback("status", self.status)
+            combined = self._partial + chunk
+            lines = combined.splitlines(keepends=True)
+            self._partial = ""
+            if lines and not lines[-1].endswith(("\n", "\r")):
+                self._partial = lines.pop()
+            for line in lines:
+                match = identify_final_stand(line)
+                if match:
+                    self.status.last_match = match
+                    self.status.last_match_time = time.time()
+                    self.callback("music", match)
+        except (OSError, ValueError):
+            self.status.message = "Log temporarily unavailable"
+            self.callback("status", self.status)
+
+    def _run(self) -> None:
+        while not self._stop.is_set():
+            active = self._find_active_log()
+            if active != self._path:
+                if active is None:
+                    self.status.path = None
+                    self.status.message = "No Roblox log found"
+                    self.callback("status", self.status)
+                    self._path = None
+                else:
+                    self._switch_file(active)
+            if self._path is not None:
+                self._read_new()
+            self._stop.wait(self.poll_seconds)
