@@ -11,12 +11,14 @@ from .pixel_detector import PixelReading
 class CombinedState:
     phase: str = "Waiting for pixel signal"
     music: str = "No Final Stand identifier detected"
+    level: str = "No level detected"
     pixel_updated: float | None = None
     log_updated: float | None = None
+    level_updated: float | None = None
 
 
 class StateEngine:
-    """Keeps gameplay phase and Final Stand music as independent signals."""
+    """Keeps phase, music detection, and BloxstrapRPC level independent."""
 
     def __init__(self):
         self.state = CombinedState()
@@ -29,6 +31,11 @@ class StateEngine:
     def update_music(self, match: MusicMatch) -> CombinedState:
         self.state.log_updated = time.time()
         self.state.music = f"{match.label} — {match.identifier}"
+        return self.state
+
+    def update_level(self, level: int | None) -> CombinedState:
+        self.state.level = f"Level {level}" if level is not None else "No level detected"
+        self.state.level_updated = time.time() if level is not None else None
         return self.state
 
     def age_label(self, timestamp: float | None) -> str:
