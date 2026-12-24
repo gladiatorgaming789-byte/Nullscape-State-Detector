@@ -51,6 +51,15 @@ class ScenarioMusicTests(unittest.TestCase):
         self.assertEqual(player.stops, 1)
         self.assertIsNone(manager.playing_rule_id)
 
+    def test_rules_do_not_trigger_without_an_active_roblox_log(self):
+        player = FakePlayer()
+        manager = ScenarioMusicManager([rule()], player)
+
+        manager.update(True, "Extreme", None, connected=False)
+        self.assertEqual(player.played, [])
+        manager.update(True, "Extreme", None, connected=True)
+        self.assertEqual(player.played, [rule()["audio_path"]])
+
     def test_phase_condition_and_rule_priority(self):
         player = FakePlayer()
         first = rule("regular", phase="Regular Round", audio_path="regular.wav")
