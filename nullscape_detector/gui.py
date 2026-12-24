@@ -260,15 +260,17 @@ class DetectorApp:
         self._record_event("Connection", "Roblox connected", normalized or "Active log detected")
 
     def _end_log_session(self, reason):
-        if not self._active_session_id:
-            return
-        self.sessions.on_log_disconnected(reason)
-        self._record_event("Connection", reason, self._active_log_path or "")
+        if self._active_session_id:
+            self.sessions.on_log_disconnected(reason)
+            self._record_event("Connection", reason, self._active_log_path or "")
         self._active_session_id = None
         self._active_log_path = None
         self._active_log_token = None
         self._current_difficulty = None
         self.difficulty_value.set("Not detected")
+        self.engine.update_level(None)
+        self.level_value.set("No level detected")
+        self.music_value.set("No Final Stand detected")
         self._update_scenario_music()
 
     def _set_music_rule_status(self, message):
