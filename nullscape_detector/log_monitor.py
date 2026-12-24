@@ -143,6 +143,10 @@ class RobloxLogMonitor:
                         self.status.last_match = match
                         self.status.last_match_time = time.time()
                         self.callback("music", match)
+            elif self._health_message == "Log temporarily unavailable; retrying":
+                self._health_message = "Connected; waiting for new log output"
+                self.status.message = self._health_message
+                self._emit_status()
             elif self._last_output_monotonic is not None:
                 quiet_for = time.monotonic() - self._last_output_monotonic
                 if quiet_for >= self.QUIET_AFTER_SECONDS:
