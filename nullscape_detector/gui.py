@@ -268,6 +268,10 @@ class DetectorApp:
         split.add(left, weight=3)
         split.add(right, weight=2)
         columns = ("started", "level", "difficulty", "duration", "status")
+        filter_var = tk.StringVar()
+        ttk.Label(left, text="Search sessions").pack(anchor="w", pady=(0, 3))
+        filter_entry = ttk.Entry(left, textvariable=filter_var)
+        filter_entry.pack(fill="x", pady=(0, 6))
         tree = ttk.Treeview(left, columns=columns, show="headings", height=14)
         for key, label, width in (
             ("started", "STARTED", 145), ("level", "START", 65),
@@ -277,10 +281,6 @@ class DetectorApp:
             tree.heading(key, text=label)
             tree.column(key, width=width, minwidth=55, stretch=key == "difficulty")
         tree.pack(fill="both", expand=True)
-        filter_var = tk.StringVar()
-        ttk.Label(left, text="Search sessions").pack(anchor="w", pady=(0, 3))
-        filter_entry = ttk.Entry(left, textvariable=filter_var)
-        filter_entry.pack(fill="x", pady=(0, 6))
         detail = tk.Text(right, wrap="word", height=20, state="disabled")
         detail.pack(fill="both", expand=True)
         sessions = self.sessions.sessions
