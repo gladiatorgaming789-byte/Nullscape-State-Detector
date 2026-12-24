@@ -352,6 +352,7 @@ class DetectorApp:
             phase_var = tk.StringVar(value=rule.get("phase", "any"))
             enabled_var = tk.BooleanVar(value=rule.get("enabled", True))
             stop_var = tk.BooleanVar(value=rule.get("stop_on_exit", True))
+            loop_var = tk.BooleanVar(value=rule.get("loop", True))
             ttk.Label(body, text="Rule name").grid(row=0, column=0, sticky="w", pady=5)
             ttk.Entry(body, textvariable=name_var).grid(row=0, column=1, sticky="ew", pady=5)
             ttk.Label(body, text="Audio file").grid(row=1, column=0, sticky="w", pady=5)
@@ -378,8 +379,10 @@ class DetectorApp:
             ttk.Combobox(body, textvariable=phase_var, state="readonly",
                          values=("any",) + PHASES).grid(row=4, column=1, sticky="ew", pady=5)
             ttk.Checkbutton(body, text="Enabled", variable=enabled_var).grid(row=5, column=1, sticky="w", pady=5)
+            ttk.Checkbutton(body, text="Loop this track while the scenario matches",
+                            variable=loop_var).grid(row=6, column=1, sticky="w", pady=5)
             ttk.Checkbutton(body, text="Stop this track when the scenario no longer matches",
-                            variable=stop_var).grid(row=6, column=1, sticky="w", pady=5)
+                            variable=stop_var).grid(row=7, column=1, sticky="w", pady=5)
             body.columnconfigure(1, weight=1)
             def save_rule():
                 name = name_var.get().strip()
@@ -407,6 +410,7 @@ class DetectorApp:
                     "difficulty": difficulty,
                     "phase": phase_var.get() if phase_var.get() in ("any",) + PHASES else "any",
                     "stop_on_exit": bool(stop_var.get()),
+                    "loop": bool(loop_var.get()),
                 }
                 rules = self.config.setdefault("music_rules", [])
                 if existing:
@@ -423,7 +427,7 @@ class DetectorApp:
                 self._update_scenario_music()
                 dialog.destroy()
             buttons = ttk.Frame(body)
-            buttons.grid(row=7, column=0, columnspan=2, sticky="e", pady=(14, 0))
+            buttons.grid(row=8, column=0, columnspan=2, sticky="e", pady=(14, 0))
             ttk.Button(buttons, text="Cancel", command=dialog.destroy).pack(side="right")
             ttk.Button(buttons, text="Save rule", command=save_rule).pack(side="right", padx=8)
         def selected_rule():
