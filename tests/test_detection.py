@@ -183,6 +183,43 @@ class LogMonitorSessionTests(unittest.TestCase):
             self.assertNotIn("No Roblox log found", messages)
 
 
+    def test_partial_rpc_line_waits_for_terminator_before_detection(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "Player.log"
+            path.write_text(
+                '[FLog::CreatorOutput] [BloxstrapRPC] {"command":"SetRichPresence","data":{"details":"Nullscape - Casual Multiplayer",',
+                encoding="utf-8",
+            )
+            events = []
+            monitor = RobloxLogMonitor([directory], lambda kind, value: events.append((kind, value)))
+            monitor._switch_file(path)
+            monitor._read_new()
+            self.assertFalse(any(kind == "difficulty" for kind, _ in events))
+            with path.open("a", encoding="utf-8") as handle:
+                handle.write('"state":"Level 41"}}\n')
+            monitor._read_new()
+            self.assertIn(("difficulty", "Casual"), events)
+            self.assertIn(("level", 41), events)
+
+    def test_truncated_log_is_reopened_as_a_fresh_session(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "Player.log"
+            path.write_text("a long initial log line that establishes an offset\n", encoding="utf-8")
+            events = []
+            monitor = RobloxLogMonitor([directory], lambda kind, value: events.append((kind, value)))
+            monitor._switch_file(path)
+            first_session = monitor.status.session_id
+            monitor._read_new()
+            path.write_text(
+                '[FLog::CreatorOutput] [BloxstrapRPC] {"command":"SetRichPresence","data":{"details":"Nullscape - Hard Multiplayer","state":"Level 8"}}\n',
+                encoding="utf-8",
+            )
+            monitor._read_new()
+            self.assertNotEqual(first_session, monitor.status.session_id)
+            self.assertIn(("difficulty", "Hard"), events)
+            self.assertIn(("level", 8), events)
+
+
 class EventHistoryTests(unittest.TestCase):
     def test_events_persist_with_session_identity(self):
         with tempfile.TemporaryDirectory() as directory:
