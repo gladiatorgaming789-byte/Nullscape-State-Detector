@@ -43,8 +43,7 @@ def identifies_celestial_fight_start(line: str) -> bool:
         return False
     # Roblox prefixes the dialogue with a changing Lua table address. Match
     # the dialogue suffix, not the unstable pointer or unrelated chatter.
-    dialogue = message.rsplit(" ", 1)[-1] if message.endswith(CELESTIAL_FIGHT_START_LINE) else message
-    return dialogue.casefold().endswith(CELESTIAL_FIGHT_START_LINE.casefold())
+    return message.casefold().endswith(CELESTIAL_FIGHT_START_LINE.casefold())
 
 
 def _parse_bloxstrap_data(line: str) -> dict | None:
