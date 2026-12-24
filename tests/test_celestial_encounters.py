@@ -48,6 +48,7 @@ class CelestialEncounterTrackerTests(unittest.TestCase):
     def test_ignores_other_categories_and_unrelated_lines(self):
         self.assertIsNone(self.tracker.process("[FLog::CreatorWarning] ENOUGH."))
         self.assertIsNone(self.tracker.process(creator_line("Stop spectating")))
+        self.assertIsNone(self.tracker.process(creator_line("YOU ARE NOT ENOUGH.")))
 
     def test_case_insensitive_and_variable_pointer(self):
         event = self.tracker.process(
