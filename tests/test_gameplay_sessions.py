@@ -50,6 +50,8 @@ class GameplaySessionTests(unittest.TestCase):
             session_id = store.active_session["id"]
             store.on_log_disconnected(now_epoch=1010)
             store.on_log_connected("log-b", now_epoch=1040)
+            store.on_level(41)
+            store.on_difficulty("Casual")
             self.assertEqual(store.active_session["id"], session_id)
             self.assertEqual(store.active_session["log_tokens"], ["log-a", "log-b"])
 
@@ -59,10 +61,12 @@ class GameplaySessionTests(unittest.TestCase):
             self.establish_gameplay(store, now=1000)
             old_id = store.active_session["id"]
             store.on_log_disconnected(now_epoch=1010)
-            store.on_level(42)
             store.on_log_connected("log-b", now_epoch=1040)
+            store.on_level(42)
             store.on_difficulty("Hard")
             self.assertNotEqual(store.active_session["id"], old_id)
+            self.assertEqual(store.active_session["difficulty"], "Hard")
+            self.assertEqual(store.active_session["start_level"], 42)
             self.assertEqual(len(store.sessions), 1)
             self.assertIn("unconfirmed", store.sessions[0]["end_reason"])
 
