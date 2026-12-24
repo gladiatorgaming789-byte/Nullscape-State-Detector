@@ -55,7 +55,7 @@ class EventHistory:
                 self._events = []
 
     def add(self, category: str, event: str, details: str = "", session_id: str | None = None) -> dict[str, Any]:
-        if category not in {"Phase", "Final Stand", "Level", "Connection"}:
+        if category not in {"Phase", "Final Stand", "Level", "Difficulty", "Connection"}:
             raise ValueError(f"Unsupported event category: {category}")
         entry = {
             "id": uuid.uuid4().hex,
