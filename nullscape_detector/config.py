@@ -85,6 +85,7 @@ def validate_config(raw: Any) -> dict[str, Any]:
                 "difficulty": difficulty,
                 "phase": phase,
                 "stop_on_exit": item.get("stop_on_exit") is not False,
+                "loop": item.get("loop") is not False,
             })
             seen_ids.add(rule_id)
         base["music_rules"] = clean_rules
