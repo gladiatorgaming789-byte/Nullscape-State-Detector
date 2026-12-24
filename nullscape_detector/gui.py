@@ -460,7 +460,7 @@ class DetectorApp:
                 self._update_scenario_music()
                 dialog.destroy()
             buttons = ttk.Frame(body)
-            buttons.grid(row=8, column=0, columnspan=2, sticky="e", pady=(14, 0))
+            buttons.grid(row=10, column=0, columnspan=2, sticky="e", pady=(14, 0))
             ttk.Button(buttons, text="Cancel", command=dialog.destroy).pack(side="right")
             ttk.Button(buttons, text="Save rule", command=save_rule).pack(side="right", padx=8)
         def selected_rule():
