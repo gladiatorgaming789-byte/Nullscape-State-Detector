@@ -4,9 +4,9 @@ from dataclasses import dataclass
 import json
 import re
 
-_CREATOR_OUTPUT_RE = re.compile(r"(?<![A-Za-z0-9_])\\[FLog::CreatorOutput\\]\\s*(.*)$")
-_LEVEL_RE = re.compile(r"^Level\\s+(\\d+)$", re.IGNORECASE)
-_DIFFICULTY_RE = re.compile(r"^Nullscape\\s*-\\s*(.+?)\\s+Multiplayer$", re.IGNORECASE)
+_CREATOR_OUTPUT_RE = re.compile(r"(?<![A-Za-z0-9_])\[FLog::CreatorOutput\]\s*(.*)$")
+_LEVEL_RE = re.compile(r"^Level\s+(\d+)$", re.IGNORECASE)
+_DIFFICULTY_RE = re.compile(r"^Nullscape\s*-\s*(.+?)\s+Multiplayer$", re.IGNORECASE)
 _BLOXSTRAP_MARKER = "[BloxstrapRPC]"
 CELESTIAL_FIGHT_START_LINE = "YOU SHALL WILT IN THIS DANCE WITH ME."
 IDENTIFIERS = {
@@ -22,7 +22,7 @@ class MusicMatch:
 
 
 def parse_creator_output(line: str) -> str | None:
-    match = _CREATOR_OUTPUT_RE.search(line.rstrip("\\r\\n"))
+    match = _CREATOR_OUTPUT_RE.search(line.rstrip("\r\n"))
     return match.group(1).strip() if match else None
 
 
