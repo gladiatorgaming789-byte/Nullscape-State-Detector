@@ -35,7 +35,15 @@ A phase remains **Uncalibrated** until a reference color has been captured. Do n
 
 ## Roblox logs
 
-The app checks the standard Roblox log directories under `%LOCALAPPDATA%\Roblox\logs` and `%USERPROFILE%\AppData\Local\Roblox\logs`, selects the most recently modified log, and tails appended lines. It recognizes the two supplied identifiers only when they appear in a `FLog::CreatorOutput` line.
+The parser is matched to the comma-separated Roblox log layout shown in the project's example:
+
+```text
+2026-12-24T21:09:35.932Z,13665.932617,9f6c,6,Info [FLog::CreatorOutput] ItDoesntEndHere
+```
+
+It extracts the message after the exact `[FLog::CreatorOutput]` marker. Other categories such as `[FLog::CreatorWarning]` and `[DFLog::CreatorOutput]` are ignored. Only the two supplied music identifiers trigger a Final Stand match; ordinary creator output (for example, `New State: Completed`) is ignored.
+
+The app checks the standard Roblox log directories under `%LOCALAPPDATA%\\Roblox\\logs` and `%USERPROFILE%\\AppData\\Local\\Roblox\\logs`, selects the most recently modified log, and tails appended lines.
 
 If Roblox is installed in a non-standard configuration, use **Settings → Add log folder**. The app does not modify Roblox files.
 
@@ -53,7 +61,7 @@ If Roblox is installed in a non-standard configuration, use **Settings → Add l
 py -m unittest discover -s tests -v
 ```
 
-Tests cover log parsing, RGB matching, configuration validation, and the combined state model. They do not require Roblox or a display capture session.
+Tests cover the actual timestamp/thread-prefixed Roblox log line, exact category matching, both music identifiers, RGB matching, and configuration validation. They do not require Roblox or a display capture session.
 
 ## Troubleshooting
 
