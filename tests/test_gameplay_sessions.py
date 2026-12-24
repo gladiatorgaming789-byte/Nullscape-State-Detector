@@ -35,6 +35,7 @@ class GameplaySessionTests(unittest.TestCase):
             store.on_phase("Collapse", now_epoch=1012)
             store.on_final_stand("ItDoesntEndHere")
             store.on_log_disconnected(now_epoch=1020)
+            store.close_current("Test finished", now_epoch=1020)
             session = store.sessions[-1]
             self.assertEqual(session["phase_seconds"]["Regular Round"], 12)
             self.assertEqual(session["phase_seconds"]["Collapse"], 8)
