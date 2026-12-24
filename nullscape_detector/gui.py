@@ -283,11 +283,17 @@ class DetectorApp:
         if phase not in PHASES:
             phase = None
         difficulty = getattr(self, "_current_difficulty", None)
+        level_text = self.engine.state.level
+        try:
+            current_level = int(level_text.removeprefix("Level "))
+        except (TypeError, ValueError):
+            current_level = None
         self.scenario_music.update(
             self.engine.state.in_final_stand,
             difficulty,
             phase,
             connected=self._active_session_id is not None,
+            level=current_level,
         )
 
     def open_music_rules(self):
@@ -322,6 +328,14 @@ class DetectorApp:
                 conditions.append(f"Difficulty: {difficulty}")
             if rule.get("phase", "any") != "any":
                 conditions.append(f"Phase: {rule['phase']}")
+            minimum, maximum = rule.get("min_level"), rule.get("max_level")
+            if minimum is not None or maximum is not None:
+                if minimum is not None and maximum is not None:
+                    conditions.append(f"Levels {minimum}–{maximum}")
+                elif minimum is not None:
+                    conditions.append(f"Level {minimum}+")
+                else:
+                    conditions.append(f"Up to Level {maximum}")
             return " + ".join(conditions) or "Any scenario"
         def refresh(select_id=None):
             for row in tree.get_children():
@@ -338,7 +352,7 @@ class DetectorApp:
             rule = dict(existing or {})
             dialog = tk.Toplevel(window)
             dialog.title("Edit music rule" if existing else "Add music rule")
-            dialog.geometry("560x390")
+            dialog.geometry("560x455")
             dialog.transient(window)
             dialog.grab_set()
             body = ttk.Frame(dialog, padding=14)
@@ -350,6 +364,8 @@ class DetectorApp:
             }.get(rule.get("final_stand", "any"), "Any"))
             difficulty_var = tk.StringVar(value=rule.get("difficulty", ""))
             phase_var = tk.StringVar(value=rule.get("phase", "any"))
+            min_level_var = tk.StringVar(value="" if rule.get("min_level") is None else str(rule["min_level"]))
+            max_level_var = tk.StringVar(value="" if rule.get("max_level") is None else str(rule["max_level"]))
             enabled_var = tk.BooleanVar(value=rule.get("enabled", True))
             stop_var = tk.BooleanVar(value=rule.get("stop_on_exit", True))
             loop_var = tk.BooleanVar(value=rule.get("loop", True))
@@ -378,11 +394,15 @@ class DetectorApp:
             ttk.Label(body, text="Gameplay phase").grid(row=4, column=0, sticky="w", pady=5)
             ttk.Combobox(body, textvariable=phase_var, state="readonly",
                          values=("any",) + PHASES).grid(row=4, column=1, sticky="ew", pady=5)
-            ttk.Checkbutton(body, text="Enabled", variable=enabled_var).grid(row=5, column=1, sticky="w", pady=5)
+            ttk.Label(body, text="Minimum level (blank = any)").grid(row=5, column=0, sticky="w", pady=5)
+            ttk.Entry(body, textvariable=min_level_var).grid(row=5, column=1, sticky="ew", pady=5)
+            ttk.Label(body, text="Maximum level (blank = any)").grid(row=6, column=0, sticky="w", pady=5)
+            ttk.Entry(body, textvariable=max_level_var).grid(row=6, column=1, sticky="ew", pady=5)
+            ttk.Checkbutton(body, text="Enabled", variable=enabled_var).grid(row=7, column=1, sticky="w", pady=5)
             ttk.Checkbutton(body, text="Loop this track while the scenario matches",
-                            variable=loop_var).grid(row=6, column=1, sticky="w", pady=5)
+                            variable=loop_var).grid(row=8, column=1, sticky="w", pady=5)
             ttk.Checkbutton(body, text="Stop this track when the scenario no longer matches",
-                            variable=stop_var).grid(row=7, column=1, sticky="w", pady=5)
+                            variable=stop_var).grid(row=9, column=1, sticky="w", pady=5)
             body.columnconfigure(1, weight=1)
             def save_rule():
                 name = name_var.get().strip()
@@ -397,6 +417,17 @@ class DetectorApp:
                 if len(difficulty) > 80:
                     messagebox.showerror("Invalid difficulty", "Difficulty must be 80 characters or fewer.", parent=dialog)
                     return
+                try:
+                    minimum = int(min_level_var.get().strip()) if min_level_var.get().strip() else None
+                    maximum = int(max_level_var.get().strip()) if max_level_var.get().strip() else None
+                    if (minimum is not None and minimum < 1) or (maximum is not None and maximum < 1):
+                        raise ValueError
+                    if minimum is not None and maximum is not None and minimum > maximum:
+                        messagebox.showerror("Invalid level range", "Minimum level cannot be greater than maximum level.", parent=dialog)
+                        return
+                except ValueError:
+                    messagebox.showerror("Invalid level range", "Enter positive whole numbers, or leave a bound blank.", parent=dialog)
+                    return
                 if self.scenario_music is None:
                     messagebox.showerror("Playback unavailable", "Scenario music playback requires Windows.", parent=dialog)
                     return
@@ -408,6 +439,8 @@ class DetectorApp:
                     "enabled": bool(enabled_var.get()),
                     "final_stand": final_value,
                     "difficulty": difficulty,
+                    "min_level": minimum,
+                    "max_level": maximum,
                     "phase": phase_var.get() if phase_var.get() in ("any",) + PHASES else "any",
                     "stop_on_exit": bool(stop_var.get()),
                     "loop": bool(loop_var.get()),
