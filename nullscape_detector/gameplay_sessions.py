@@ -37,6 +37,7 @@ class GameplaySessionStore:
         self._connected = False
         self._last_disconnect_at: float | None = None
         self._last_log_token: str | None = None
+        self._disconnect_context: tuple[int | None, str | None] | None = None
         self._load()
 
     @property
@@ -64,9 +65,22 @@ class GameplaySessionStore:
             raw = payload.get("sessions", []) if isinstance(payload, dict) else []
             if isinstance(raw, list):
                 self._sessions = [s for s in raw if isinstance(s, dict) and isinstance(s.get("id"), str)][-self.limit:]
+            active = payload.get("active") if isinstance(payload, dict) else None
+            if isinstance(active, dict) and isinstance(active.get("id"), str):
+                self._active = active
         except (OSError, ValueError, TypeError):
             self._sessions = []
         # A process restart cannot prove that a previous game ended normally.
+        if self._active is not None:
+            self._active["active"] = False
+            self._active["complete"] = False
+            self._active["end_reason"] = "Application restarted; gameplay end unconfirmed"
+            self._active["ended_at"] = self._active.get("last_updated") or _now_iso()
+            self._active["last_phase"] = None
+            self._active["last_phase_at"] = None
+            self._sessions.append(self._active)
+            self._sessions = self._sessions[-self.limit:]
+            self._active = None
         for session in self._sessions:
             if session.get("active"):
                 session["active"] = False
@@ -81,7 +95,7 @@ class GameplaySessionStore:
     def _save_locked(self) -> None:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         temp = self.path.with_suffix(self.path.suffix + ".tmp")
-        data = {"version": self.VERSION, "sessions": self._sessions}
+        data = {"version": self.VERSION, "sessions": self._sessions, "active": self._active}
         with temp.open("w", encoding="utf-8", newline="\n") as handle:
             json.dump(data, handle, indent=2, ensure_ascii=False)
             handle.write("\n")
@@ -169,7 +183,8 @@ class GameplaySessionStore:
             if self._connected and token == self._last_log_token:
                 return
             if self._active is not None:
-                same_context = self._level == self._active.get("current_level") and self._difficulty == self._active.get("difficulty")
+                expected = self._disconnect_context or (self._active.get("current_level"), self._active.get("difficulty"))
+                same_context = (self._level, self._difficulty) == expected
                 within_grace = self._last_disconnect_at is not None and now - self._last_disconnect_at <= self.RECONNECT_GRACE_SECONDS
                 if same_context and within_grace:
                     if token and token not in self._active["log_tokens"]:
@@ -179,6 +194,7 @@ class GameplaySessionStore:
                     self._finish("Log session changed; gameplay end unconfirmed", now_epoch=now)
             self._connected = True
             self._last_disconnect_at = None
+            self._disconnect_context = None
             self._last_log_token = token
             self._maybe_start()
             self._save_locked()
@@ -190,7 +206,7 @@ class GameplaySessionStore:
             self._last_disconnect_at = time.time() if now_epoch is None else now_epoch
             if self._active is not None:
                 self._event("Log disconnected", reason)
-                self._finish(f"{reason}; gameplay end unconfirmed", now_epoch=now_epoch)
+                self._disconnect_context = (self._active.get("current_level"), self._active.get("difficulty"))
             self._save_locked()
 
     def on_level(self, level: int | None) -> None:
@@ -248,3 +264,10 @@ class GameplaySessionStore:
             if self._active is not None:
                 self._event(event, details)
                 self._save_locked()
+
+    def close_current(self, reason: str = "Monitoring stopped", now_epoch: float | None = None) -> None:
+        with self._lock:
+            self._connected = False
+            self._finish(f"{reason}; gameplay end unconfirmed", now_epoch=now_epoch)
+            self._disconnect_context = None
+            self._save_locked()
