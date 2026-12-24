@@ -70,6 +70,7 @@ class DetectorApp:
         self.music_value = self._status_card(top, "FINAL STAND MUSIC", "No identifier detected")
         self.level_value = self._status_card(top, "ROBLOX LEVEL", "No level detected")
         self.difficulty_value = self._status_card(top, "DIFFICULTY", "Not detected")
+        self.celestial_encounter_value = self._status_card(top, "CELESTIAL ENCOUNTER", "Not detected")
         self.celestial_value = self._status_card(top, "CELESTIAL FIGHT", "Not detected")
 
         pixel = ttk.LabelFrame(outer, text="Pixel detector", padding=12)
@@ -189,6 +190,15 @@ class DetectorApp:
                     elif value is None:
                         self.music_value.set("No Final Stand detected")
                     self._update_scenario_music()
+                elif kind == "celestial_stage":
+                    if value is None:
+                        self.celestial_encounter_value.set("Not detected")
+                    else:
+                        label = value["label"]
+                        self.celestial_encounter_value.set(label.upper())
+                        details = f'{label}: {value["details"]}'
+                        self._record_event("Celestial Fight", f'{label} detected', details)
+                        self.sessions.on_event(f'{label} detected', details)
                 elif kind == "celestial_fight":
                     active = bool(value)
                     previous = getattr(self, "_celestial_fight_active", False)
@@ -198,6 +208,16 @@ class DetectorApp:
                         details = "Final dialogue detected: YOU SHALL WILT IN THIS DANCE WITH ME."
                         self._record_event("Celestial Fight", "Celestial Fight started", details)
                         self.sessions.on_event("Celestial Fight started", details)
+                elif kind == "celestial_fight_end":
+                    if value is None:
+                        self._celestial_fight_active = False
+                        self.celestial_value.set("Not detected")
+                    else:
+                        self._celestial_fight_active = False
+                        self.celestial_value.set("FIGHT ENDED")
+                        details = f'{value["label"]}: {value["details"]}'
+                        self._record_event("Celestial Fight", value["label"], details)
+                        self.sessions.on_event(value["label"], details)
                 elif kind == "difficulty":
                     previous_difficulty = getattr(self, "_current_difficulty", None)
                     self._current_difficulty = value
@@ -267,6 +287,7 @@ class DetectorApp:
         self.difficulty_value.set("Not detected")
         self._celestial_fight_active = False
         self.celestial_value.set("Not detected")
+        self.celestial_encounter_value.set("Not detected")
         self._update_scenario_music()
         self.sessions.on_log_connected(session_token)
         self._record_event("Connection", "Roblox connected", normalized or "Active log detected")
