@@ -265,6 +265,8 @@ class DetectorApp:
         self._active_log_token = session_token
         self._current_difficulty = None
         self.difficulty_value.set("Not detected")
+        self._celestial_fight_active = False
+        self.celestial_value.set("Not detected")
         self._update_scenario_music()
         self.sessions.on_log_connected(session_token)
         self._record_event("Connection", "Roblox connected", normalized or "Active log detected")
@@ -278,6 +280,8 @@ class DetectorApp:
         self._active_log_token = None
         self._current_difficulty = None
         self.difficulty_value.set("Not detected")
+        self._celestial_fight_active = False
+        self.celestial_value.set("Not detected")
         self.engine.update_level(None)
         self.level_value.set("No level detected")
         self.music_value.set("No Final Stand detected")
