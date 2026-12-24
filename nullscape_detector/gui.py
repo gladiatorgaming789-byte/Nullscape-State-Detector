@@ -9,6 +9,7 @@ from tkinter import filedialog, messagebox, simpledialog, ttk
 
 from .config import APP_DIR, CONFIG_PATH, PHASES, load_config, save_config
 from .event_history import EventHistory
+from .gameplay_sessions import GameplaySessionStore
 from .log_monitor import RobloxLogMonitor
 from .pixel_detector import PixelMonitor, PixelReading
 from .state_engine import StateEngine
@@ -24,6 +25,7 @@ class DetectorApp:
         self.events: queue.Queue = queue.Queue()
         self.engine = StateEngine()
         self.history = EventHistory(APP_DIR / "event_history.json")
+        self.sessions = GameplaySessionStore(APP_DIR / "gameplay_sessions.json")
         self._active_session_id: str | None = None
         self._active_log_path: str | None = None
         self._active_log_token: str | None = None
@@ -80,6 +82,7 @@ class DetectorApp:
         self.run_button.pack(side="left")
         ttk.Button(controls, text="Settings", command=self.open_settings).pack(side="left", padx=8)
         ttk.Button(controls, text="Save configuration", command=self.save).pack(side="left")
+        ttk.Button(controls, text="Gameplay sessions", command=self.open_sessions).pack(side="left", padx=8)
         history_frame = ttk.LabelFrame(outer, text="Gameplay event timeline", padding=10)
         history_frame.pack(fill="both", expand=True, pady=(6, 0))
         history_controls = ttk.Frame(history_frame)
@@ -132,6 +135,8 @@ class DetectorApp:
                     self._last_pixel = value
                     self.engine.update_pixel(value)
                     self.phase_value.set(self.engine.state.phase)
+                    if value.phase:
+                        self.sessions.on_phase(value.phase)
                     if value.phase and value.phase != self._last_recorded_phase:
                         old_phase = self._last_recorded_phase or "Initial detection"
                         self._record_event("Phase", "Phase changed", f"{old_phase} → {value.phase}")
@@ -145,6 +150,7 @@ class DetectorApp:
                 elif kind == "music":
                     was_in_final_stand = self.engine.state.in_final_stand
                     self.engine.update_music(value)
+                    self.sessions.on_final_stand(value.identifier)
                     self.music_value.set("IN FINAL STAND")
                     self.log_match.set(f"Detected: {value.identifier} ({value.label})")
                     if not was_in_final_stand:
@@ -153,6 +159,8 @@ class DetectorApp:
                     previous_level = self.engine.state.level
                     was_in_final_stand = self.engine.state.in_final_stand
                     self.engine.update_level(value)
+                    if value is not None:
+                        self.sessions.on_level(value)
                     self.level_value.set(self.engine.state.level)
                     if value is not None and previous_level != "No level detected" and previous_level != self.engine.state.level:
                         self.music_value.set("Not in Final Stand")
@@ -164,6 +172,8 @@ class DetectorApp:
                 elif kind == "difficulty":
                     previous_difficulty = getattr(self, "_current_difficulty", None)
                     self._current_difficulty = value
+                    if value is not None:
+                        self.sessions.on_difficulty(value)
                     self.difficulty_value.set(value or "Not detected")
                     if value is not None and previous_difficulty != value:
                         event_name = "Difficulty detected" if previous_difficulty is None else "Difficulty changed"
@@ -225,11 +235,13 @@ class DetectorApp:
         self._active_log_token = session_token
         self._current_difficulty = None
         self.difficulty_value.set("Not detected")
+        self.sessions.on_log_connected(session_token)
         self._record_event("Connection", "Roblox connected", normalized or "Active log detected")
 
     def _end_log_session(self, reason):
         if not self._active_session_id:
             return
+        self.sessions.on_log_disconnected(reason)
         self._record_event("Connection", reason, self._active_log_path or "")
         self._active_session_id = None
         self._active_log_path = None
@@ -237,12 +249,115 @@ class DetectorApp:
         self._current_difficulty = None
         self.difficulty_value.set("Not detected")
 
+    def open_sessions(self):
+        window = tk.Toplevel(self.root)
+        window.title("Gameplay session history")
+        window.geometry("900x560")
+        window.minsize(680, 400)
+        outer = ttk.Frame(window, padding=12)
+        outer.pack(fill="both", expand=True)
+        ttk.Label(
+            outer,
+            text="Sessions begin after both level and difficulty are detected. Disconnects are marked unconfirmed.",
+            wraplength=850,
+        ).pack(anchor="w", pady=(0, 8))
+        split = ttk.Panedwindow(outer, orient="horizontal")
+        split.pack(fill="both", expand=True)
+        left = ttk.Frame(split, padding=(0, 0, 8, 0))
+        right = ttk.Frame(split, padding=(8, 0, 0, 0))
+        split.add(left, weight=3)
+        split.add(right, weight=2)
+        columns = ("started", "level", "difficulty", "duration", "status")
+        tree = ttk.Treeview(left, columns=columns, show="headings", height=14)
+        for key, label, width in (
+            ("started", "STARTED", 145), ("level", "START", 65),
+            ("difficulty", "DIFFICULTY", 100), ("duration", "DURATION", 85),
+            ("status", "STATUS", 105),
+        ):
+            tree.heading(key, text=label)
+            tree.column(key, width=width, minwidth=55, stretch=key == "difficulty")
+        tree.pack(fill="both", expand=True)
+        detail = tk.Text(right, wrap="word", height=20, state="disabled")
+        detail.pack(fill="both", expand=True)
+        sessions = self.sessions.sessions
+        active = self.sessions.active_session
+        if active:
+            sessions.append(active)
+        sessions.sort(key=lambda item: item.get("started_at", ""), reverse=True)
+        by_id = {}
+        import datetime
+        def parse_stamp(value):
+            try:
+                return datetime.datetime.fromisoformat(value.replace("Z", "+00:00"))
+            except (ValueError, AttributeError):
+                return None
+        def duration(item):
+            start = parse_stamp(item.get("started_at"))
+            end = parse_stamp(item.get("ended_at") or item.get("last_updated"))
+            if start is None or end is None:
+                return "—"
+            seconds = max(0, int((end - start).total_seconds()))
+            return f"{seconds // 3600:02}:{(seconds % 3600) // 60:02}:{seconds % 60:02}"
+        for item in sessions:
+            sid = item["id"]
+            by_id[sid] = item
+            started = item.get("started_at", "")
+            tree.insert("", "end", iid=sid, values=(
+                started.replace("T", " ")[:19],
+                item.get("start_level", "—"),
+                item.get("difficulty", "—"),
+                duration(item),
+                "ACTIVE" if item.get("active") else ("UNCONFIRMED" if not item.get("complete") else "COMPLETE"),
+            ))
+        def show_details(_event=None):
+            selection = tree.selection()
+            if not selection:
+                return
+            item = by_id.get(selection[0])
+            if not item:
+                return
+            lines = [
+                f"Session: {item.get('id', '')[:12]}",
+                f"Started: {item.get('started_at', '—')}",
+                f"Ended: {item.get('ended_at') or 'Still active'}",
+                f"Start level: {item.get('start_level', '—')}",
+                f"End level: {item.get('end_level', '—')}",
+                f"Difficulty: {item.get('difficulty', '—')}",
+                f"Final Stand entries: {item.get('final_stand_entries', 0)}",
+                "",
+                "TIME IN PHASES",
+            ]
+            for phase, seconds in item.get("phase_seconds", {}).items():
+                lines.append(f"  {phase}: {int(seconds)}s")
+            lines.extend(["", "DIFFICULTY HISTORY"])
+            lines.extend(f"  {entry.get('timestamp', '')[:19]}  {entry.get('value', '')}" for entry in item.get("difficulty_history", []))
+            lines.extend(["", "LEVEL PROGRESSION"])
+            lines.extend(f"  {entry.get('timestamp', '')[:19]}  Level {entry.get('value', '')}" for entry in item.get("level_history", []))
+            lines.extend(["", "SESSION EVENTS"])
+            lines.extend(f"  {entry.get('timestamp', '')[:19]}  {entry.get('event', '')}: {entry.get('details', '')}" for entry in item.get("events", []))
+            if item.get("end_reason"):
+                lines.extend(["", f"End status: {item['end_reason']}"])
+            detail.configure(state="normal")
+            detail.delete("1.0", "end")
+            detail.insert("1.0", "\n".join(lines))
+            detail.configure(state="disabled")
+        tree.bind("<<TreeviewSelect>>", show_details)
+        if sessions:
+            first = tree.get_children()[0]
+            tree.selection_set(first)
+            show_details()
+        else:
+            detail.configure(state="normal")
+            detail.insert("1.0", "No gameplay sessions recorded yet.")
+            detail.configure(state="disabled")
+
     def toggle_detection(self):
         if self._running:
             self.pixel_monitor.stop()
             self.log_monitor.stop()
             self._running = False
             self._end_log_session("Log monitoring stopped")
+            self.sessions.close_current("Monitoring stopped")
             self.run_button.configure(text="Start detection")
             self.log_status.set("Detection stopped")
         else:
@@ -459,6 +574,7 @@ class DetectorApp:
             self.pixel_monitor.stop()
             self.log_monitor.stop()
             self._end_log_session("Log monitoring stopped")
+            self.sessions.close_current("Application closed")
         self.root.destroy()
 
     def run(self):
