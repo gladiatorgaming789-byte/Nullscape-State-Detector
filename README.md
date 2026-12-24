@@ -81,7 +81,7 @@ Events are saved automatically to `event_history.json` beside the application. E
 
 ## Gameplay session intelligence
 
-The **Gameplay sessions** window stores session summaries separately in \`gameplay_sessions.json\`. A gameplay session is created only after the app has observed both a valid BloxstrapRPC level and a recognized Nullscape difficulty while connected to a Roblox log. A Roblox log connection by itself is not treated as proof that gameplay has started.
+The **Gameplay sessions** window stores session summaries separately in `gameplay_sessions.json`. A gameplay session is created only after the app has observed both a valid BloxstrapRPC level and a recognized Nullscape difficulty while connected to a Roblox log. A Roblox log connection by itself is not treated as proof that gameplay has started.
 
 Each session tracks its starting and ending observed level, difficulty changes, level progression, time spent in each detected phase, Final Stand music entries, and a compact event history. Session data is written atomically and capped at 500 records. If the app closes unexpectedly, a saved active record is recovered as **unconfirmed** rather than silently discarded.
 
