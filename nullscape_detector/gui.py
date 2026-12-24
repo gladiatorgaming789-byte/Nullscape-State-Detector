@@ -283,7 +283,12 @@ class DetectorApp:
         if phase not in PHASES:
             phase = None
         difficulty = getattr(self, "_current_difficulty", None)
-        self.scenario_music.update(self.engine.state.in_final_stand, difficulty, phase)
+        self.scenario_music.update(
+            self.engine.state.in_final_stand,
+            difficulty,
+            phase,
+            connected=self._active_session_id is not None,
+        )
 
     def open_music_rules(self):
         window = tk.Toplevel(self.root)
