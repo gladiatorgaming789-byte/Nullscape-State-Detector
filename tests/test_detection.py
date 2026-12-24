@@ -1,7 +1,11 @@
 import unittest
 
 from nullscape_detector.config import PHASES, default_config, validate_config
-from nullscape_detector.log_parser import identify_final_stand, parse_creator_output
+from nullscape_detector.log_parser import (
+    identify_final_stand,
+    parse_bloxstrap_level,
+    parse_creator_output,
+)
 from nullscape_detector.pixel_detector import identify_phase, match_rgb
 
 
@@ -44,6 +48,26 @@ class LogParserTests(unittest.TestCase):
 
     def test_identifier_must_be_a_token(self):
         self.assertIsNone(identify_final_stand("[x] [FLog::CreatorOutput] NotFindYourFlameExtra"))
+
+    def test_extracts_level_from_real_bloxstrap_rpc_line(self):
+        line = (
+            '2026-12-24T21:09:39.005Z,13669.005859,9f70,6,Info '
+            '[FLog::CreatorOutput] [BloxstrapRPC] '
+            '{"command":"SetRichPresence","data":{"details":"Nullscape - Casual Multiplayer",'
+            '"startTime":1798136451,"state":"Level 41"}}'
+        )
+        self.assertEqual(parse_bloxstrap_level(line), 41)
+
+    def test_level_parser_accepts_only_level_state(self):
+        base = '[x] [FLog::CreatorOutput] [BloxstrapRPC] '
+        self.assertEqual(parse_bloxstrap_level(base + '{"command":"SetRichPresence","data":{"state":"Level 7"}}'), 7)
+        self.assertIsNone(parse_bloxstrap_level(base + '{"command":"SetRichPresence","data":{"state":"In lobby"}}'))
+        self.assertIsNone(parse_bloxstrap_level(base + '{"command":"Other","data":{"state":"Level 7"}}'))
+
+    def test_level_parser_ignores_malformed_or_unrelated_lines(self):
+        self.assertIsNone(parse_bloxstrap_level('[x] [FLog::CreatorOutput] [BloxstrapRPC] {bad json'))
+        self.assertIsNone(parse_bloxstrap_level('[x] [FLog::CreatorWarning] [BloxstrapRPC] {"command":"SetRichPresence","data":{"state":"Level 41"}}'))
+        self.assertIsNone(parse_bloxstrap_level('[x] [FLog::CreatorOutput] random Level 41 text'))
 
 
 class PixelTests(unittest.TestCase):
