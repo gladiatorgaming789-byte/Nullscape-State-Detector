@@ -136,6 +136,7 @@ class GameplaySessionStore:
             "last_phase": None,
             "last_phase_at": now_epoch,
             "final_stand_entries": 0,
+            "in_final_stand": False,
             "events": [],
             "log_tokens": [self._last_log_token] if self._last_log_token else [],
         }
@@ -182,16 +183,21 @@ class GameplaySessionStore:
             now = time.time() if now_epoch is None else now_epoch
             if self._connected and token == self._last_log_token:
                 return
+            resumed = False
             if self._active is not None:
                 expected = self._disconnect_context or (self._active.get("current_level"), self._active.get("difficulty"))
                 same_context = (self._level, self._difficulty) == expected
                 within_grace = self._last_disconnect_at is not None and now - self._last_disconnect_at <= self.RECONNECT_GRACE_SECONDS
                 if same_context and within_grace:
+                    resumed = True
                     if token and token not in self._active["log_tokens"]:
                         self._active["log_tokens"].append(token)
                     self._event("Roblox log reconnected", "Gameplay session continued")
                 else:
                     self._finish("Log session changed; gameplay end unconfirmed", now_epoch=now)
+            if not resumed:
+                self._level = None
+                self._difficulty = None
             self._connected = True
             self._last_disconnect_at = None
             self._disconnect_context = None
@@ -207,6 +213,9 @@ class GameplaySessionStore:
             if self._active is not None:
                 self._event("Log disconnected", reason)
                 self._disconnect_context = (self._active.get("current_level"), self._active.get("difficulty"))
+                self._accumulate_phase(now_epoch)
+                self._active["last_phase"] = None
+                self._active["last_phase_at"] = None
             self._save_locked()
 
     def on_level(self, level: int | None) -> None:
@@ -218,6 +227,7 @@ class GameplaySessionStore:
                 self._active["current_level"] = level
                 self._active["end_level"] = level
                 self._active["level_history"].append({"timestamp": now, "value": level})
+                self._active["in_final_stand"] = False
                 self._event("Level changed", f"Level {previous} → Level {level}", now)
             self._maybe_start()
             self._save_locked()
@@ -253,8 +263,9 @@ class GameplaySessionStore:
 
     def on_final_stand(self, identifier: str) -> None:
         with self._lock:
-            if self._active is None:
+            if self._active is None or self._active.get("in_final_stand"):
                 return
+            self._active["in_final_stand"] = True
             self._active["final_stand_entries"] += 1
             self._event("Final Stand entered", identifier)
             self._save_locked()
