@@ -3,7 +3,9 @@ from __future__ import annotations
 from dataclasses import dataclass
 import re
 
-CREATOR_MARKER = "FLog::CreatorOutput"
+# Match the exact category. This deliberately excludes DFLog::CreatorOutput
+# and FLog::CreatorWarning, which are different Roblox log channels.
+_CREATOR_OUTPUT_RE = re.compile(r"(?<![A-Za-z0-9_])\[FLog::CreatorOutput\]\s*(.*)$")
 IDENTIFIERS = {
     "FindYourFlame": "Final Stand (levels 15–29)",
     "ItDoesntEndHere": "Final Stand (level 30+)",
@@ -17,15 +19,11 @@ class MusicMatch:
 
 
 def parse_creator_output(line: str) -> str | None:
-    marker = line.find(CREATOR_MARKER)
-    if marker < 0:
+    """Return the payload from an exact [FLog::CreatorOutput] log entry."""
+    match = _CREATOR_OUTPUT_RE.search(line.rstrip("\r\n"))
+    if match is None:
         return None
-    # Roblox prefixes log lines with bracketed metadata. Keep only the payload
-    # following the creator-output marker and its closing bracket.
-    close = line.find("]", marker)
-    if close < 0:
-        return None
-    return line[close + 1 :].strip()
+    return match.group(1).strip()
 
 
 def identify_final_stand(line: str) -> MusicMatch | None:
