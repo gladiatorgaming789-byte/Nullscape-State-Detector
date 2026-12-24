@@ -6,10 +6,12 @@ from nullscape_detector.scenario_music import ScenarioMusicManager
 class FakePlayer:
     def __init__(self):
         self.played = []
+        self.loops = []
         self.stops = 0
 
-    def play(self, path):
+    def play(self, path, loop=True):
         self.played.append(path)
+        self.loops.append(loop)
 
     def stop(self):
         self.stops += 1
@@ -42,6 +44,7 @@ class ScenarioMusicTests(unittest.TestCase):
         manager.update(True, "extreme", "Collapse")
         self.assertEqual(player.played, [rule()["audio_path"]])
         self.assertEqual(manager.playing_rule_id, "extreme-final")
+        self.assertEqual(player.loops, [True])
 
         # Repeated pixel/log updates must not restart the same track.
         manager.update(True, "Extreme", "Collapse")
@@ -70,6 +73,7 @@ class ScenarioMusicTests(unittest.TestCase):
         self.assertEqual(player.played, ["collapse.wav"])
         manager.update(True, "Extreme", "Regular Round")
         self.assertEqual(player.played, ["collapse.wav", "regular.wav"])
+        self.assertEqual(player.loops, [True, True])
 
     def test_stop_on_exit_can_be_disabled(self):
         player = FakePlayer()
@@ -93,7 +97,7 @@ class ScenarioMusicTests(unittest.TestCase):
 
     def test_playback_error_is_reported_and_not_retried_each_poll(self):
         class FailingPlayer(FakePlayer):
-            def play(self, path):
+            def play(self, path, loop=True):
                 raise RuntimeError("device unavailable")
 
         messages = []
