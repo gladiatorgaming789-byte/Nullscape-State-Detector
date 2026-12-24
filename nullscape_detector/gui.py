@@ -593,6 +593,8 @@ class DetectorApp:
             self._running = False
             self._end_log_session("Log monitoring stopped")
             self.sessions.close_current("Monitoring stopped")
+            if self.scenario_music is not None:
+                self.scenario_music.stop()
             self.run_button.configure(text="Start detection")
             self.log_status.set("Detection stopped")
         else:
