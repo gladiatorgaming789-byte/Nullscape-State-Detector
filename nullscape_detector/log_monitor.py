@@ -8,7 +8,7 @@ import time
 import uuid
 from typing import Callable
 
-from .log_parser import MusicMatch, identify_final_stand, parse_bloxstrap_level
+from .log_parser import MusicMatch, identify_final_stand, parse_bloxstrap_difficulty, parse_bloxstrap_level
 
 
 @dataclass
@@ -19,12 +19,15 @@ class LogStatus:
     last_match_time: float | None = None
     last_activity: float | None = None
     current_level: int | None = None
+    current_difficulty: str | None = None
     session_id: str | None = None
 
 
 class RobloxLogMonitor:
+    QUIET_AFTER_SECONDS = 20.0
+
     def __init__(self, folders: list[str], callback: Callable[[str, object], None], poll_seconds: float = 0.6):
-        self.folders = folders
+        self.folders = list(folders)
         self.callback = callback
         self.poll_seconds = max(0.2, poll_seconds)
         self.status = LogStatus()
@@ -34,6 +37,8 @@ class RobloxLogMonitor:
         self._offset = 0
         self._partial = ""
         self._identity: tuple[int, int] | None = None
+        self._last_output_monotonic: float | None = None
+        self._health_message: str | None = None
 
     def start(self) -> None:
         if self._thread and self._thread.is_alive():
@@ -50,6 +55,9 @@ class RobloxLogMonitor:
     def update_folders(self, folders: list[str]) -> None:
         self.folders = list(folders)
         self._path = None
+        self._identity = None
+        self._offset = 0
+        self._partial = ""
 
     def _find_active_log(self) -> Path | None:
         found: list[tuple[float, Path]] = []
@@ -70,7 +78,6 @@ class RobloxLogMonitor:
         return max(found, key=lambda item: item[0])[1] if found else None
 
     def _emit_status(self) -> None:
-        # Queue a snapshot: the monitor mutates its live status object frequently.
         self.callback("status", replace(self.status))
 
     def _switch_file(self, path: Path) -> None:
@@ -78,10 +85,15 @@ class RobloxLogMonitor:
         self.status.session_id = uuid.uuid4().hex
         self._offset = 0
         self._partial = ""
+        self._last_output_monotonic = None
+        self._health_message = None
         self.status.current_level = None
+        self.status.current_difficulty = None
         self.status.last_match = None
         self.status.last_match_time = None
+        self.status.last_activity = None
         self.callback("level", None)
+        self.callback("difficulty", None)
         try:
             stat = path.stat()
             self._identity = (stat.st_dev, stat.st_ino)
@@ -90,6 +102,8 @@ class RobloxLogMonitor:
             self._emit_status()
         except OSError:
             self._identity = None
+            self.status.message = "Log temporarily unavailable"
+            self._emit_status()
 
     def _read_new(self) -> None:
         path = self._path
@@ -104,41 +118,66 @@ class RobloxLogMonitor:
                 handle.seek(self._offset)
                 chunk = handle.read()
                 self._offset = handle.tell()
-            if not chunk:
-                return
-            self.status.last_activity = time.time()
-            self.status.message = "Receiving Roblox log output"
-            self._emit_status()
-            combined = self._partial + chunk
-            lines = combined.splitlines(keepends=True)
-            self._partial = ""
-            if lines and not lines[-1].endswith(("\n", "\r")):
-                self._partial = lines.pop()
-            for line in lines:
-                level = parse_bloxstrap_level(line)
-                if level is not None and level != self.status.current_level:
-                    self.status.current_level = level
-                    self.callback("level", level)
-                match = identify_final_stand(line)
-                if match:
-                    self.status.last_match = match
-                    self.status.last_match_time = time.time()
-                    self.callback("music", match)
+            if chunk:
+                self.status.last_activity = time.time()
+                self._last_output_monotonic = time.monotonic()
+                self._health_message = "Receiving Roblox log output"
+                self.status.message = self._health_message
+                self._emit_status()
+                combined = self._partial + chunk
+                lines = combined.splitlines(keepends=True)
+                self._partial = ""
+                if lines and not lines[-1].endswith(("\n", "\r")):
+                    self._partial = lines.pop()
+                for line in lines:
+                    level = parse_bloxstrap_level(line)
+                    if level is not None and level != self.status.current_level:
+                        self.status.current_level = level
+                        self.callback("level", level)
+                    difficulty = parse_bloxstrap_difficulty(line)
+                    if difficulty is not None and difficulty != self.status.current_difficulty:
+                        self.status.current_difficulty = difficulty
+                        self.callback("difficulty", difficulty)
+                    match = identify_final_stand(line)
+                    if match:
+                        self.status.last_match = match
+                        self.status.last_match_time = time.time()
+                        self.callback("music", match)
+            elif self._last_output_monotonic is not None:
+                quiet_for = time.monotonic() - self._last_output_monotonic
+                if quiet_for >= self.QUIET_AFTER_SECONDS:
+                    message = "Connected; log is quiet (waiting for new lines)"
+                    if self._health_message != message:
+                        self._health_message = message
+                        self.status.message = message
+                        self._emit_status()
         except (OSError, ValueError):
-            self.status.message = "Log temporarily unavailable"
-            self._emit_status()
+            message = "Log temporarily unavailable; retrying"
+            if self._health_message != message:
+                self._health_message = message
+                self.status.message = message
+                self._emit_status()
 
     def _run(self) -> None:
         while not self._stop.is_set():
             active = self._find_active_log()
             if active != self._path:
                 if active is None:
-                    self.status.path = None
-                    self.status.message = "No Roblox log found"
-                    self.status.current_level = None
-                    self.callback("level", None)
-                    self._emit_status()
+                    if self._path is not None:
+                        self.status.path = None
+                        self.status.message = "No Roblox log found"
+                        self.status.current_level = None
+                        self.status.current_difficulty = None
+                        self.status.last_activity = None
+                        self.callback("level", None)
+                        self.callback("difficulty", None)
+                        self._emit_status()
                     self._path = None
+                    self._identity = None
+                    self._offset = 0
+                    self._partial = ""
+                    self._last_output_monotonic = None
+                    self._health_message = None
                 else:
                     self._switch_file(active)
             if self._path is not None:
