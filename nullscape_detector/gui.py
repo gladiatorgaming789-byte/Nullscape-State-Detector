@@ -26,6 +26,7 @@ class DetectorApp:
         self.history = EventHistory(APP_DIR / "event_history.json")
         self._active_session_id: str | None = None
         self._active_log_path: str | None = None
+        self._last_recorded_phase: str | None = None
         self.log_monitor = RobloxLogMonitor(self.config["log_folders"], self._post)
         self.pixel_monitor = PixelMonitor(self.config, self._post)
         self._running = False
@@ -93,14 +94,16 @@ class DetectorApp:
         ttk.Button(history_controls, text="Clear history", command=self.clear_event_history).pack(side="right")
         self.history_count = tk.StringVar(value="0 events")
         ttk.Label(history_controls, textvariable=self.history_count, foreground="#555").pack(side="right", padx=10)
-        columns = ("time", "event", "details")
+        columns = ("time", "event", "details", "session")
         self.history_tree = ttk.Treeview(history_frame, columns=columns, show="headings", height=8)
         self.history_tree.heading("time", text="TIME")
         self.history_tree.heading("event", text="EVENT")
         self.history_tree.heading("details", text="DETAILS")
+        self.history_tree.heading("session", text="SESSION")
         self.history_tree.column("time", width=145, minwidth=125, stretch=False)
         self.history_tree.column("event", width=175, minwidth=125, stretch=False)
-        self.history_tree.column("details", width=480, minwidth=160, stretch=True)
+        self.history_tree.column("details", width=400, minwidth=140, stretch=True)
+        self.history_tree.column("session", width=85, minwidth=70, stretch=False)
         history_scroll = ttk.Scrollbar(history_frame, orient="vertical", command=self.history_tree.yview)
         self.history_tree.configure(yscrollcommand=history_scroll.set)
         self.history_tree.pack(side="left", fill="both", expand=True)
@@ -128,8 +131,10 @@ class DetectorApp:
                     previous_phase = self.engine.state.phase
                     self.engine.update_pixel(value)
                     self.phase_value.set(self.engine.state.phase)
-                    if value.phase and value.phase != previous_phase:
-                        self._record_event("Phase", "Phase changed", f"{previous_phase} → {value.phase}")
+                    if value.phase and value.phase != self._last_recorded_phase:
+                        old_phase = self._last_recorded_phase or "Initial detection"
+                        self._record_event("Phase", "Phase changed", f"{old_phase} → {value.phase}")
+                        self._last_recorded_phase = value.phase
                     if value.rgb:
                         self.pixel_rgb.set(f"RGB: {value.rgb[0]}, {value.rgb[1]}, {value.rgb[2]}")
                     else:
@@ -186,7 +191,8 @@ class DetectorApp:
                 stamp = time.strftime("%H:%M:%S", time.strptime(item["timestamp"][:19], "%Y-%m-%dT%H:%M:%S"))
             except (ValueError, TypeError):
                 stamp = item["timestamp"]
-            self.history_tree.insert("", "end", iid=item["id"], values=(stamp, item["event"], item["details"]))
+            session = item.get("session_id")
+            self.history_tree.insert("", "end", iid=item["id"], values=(stamp, item["event"], item["details"], session[:8] if session else "—"))
         self.history_count.set(f"{len(visible)} events")
 
     def clear_event_history(self):
