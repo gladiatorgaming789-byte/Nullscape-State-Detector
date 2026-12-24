@@ -8,7 +8,7 @@ import time
 import uuid
 from typing import Callable
 
-from .log_parser import MusicMatch, identify_final_stand, parse_bloxstrap_difficulty, parse_bloxstrap_level
+from .log_parser import MusicMatch, identify_final_stand, identifies_celestial_fight_start, parse_bloxstrap_difficulty, parse_bloxstrap_level
 
 
 @dataclass
@@ -92,6 +92,8 @@ class RobloxLogMonitor:
         self.status.last_match = None
         self.status.last_match_time = None
         self.status.last_activity = None
+        self.status.celestial_fight = False
+        self.callback("celestial_fight", False)
         self.callback("level", None)
         self.callback("difficulty", None)
         try:
@@ -138,6 +140,9 @@ class RobloxLogMonitor:
                     if difficulty is not None and difficulty != self.status.current_difficulty:
                         self.status.current_difficulty = difficulty
                         self.callback("difficulty", difficulty)
+                    if not self.status.celestial_fight and identifies_celestial_fight_start(line):
+                        self.status.celestial_fight = True
+                        self.callback("celestial_fight", True)
                     match = identify_final_stand(line)
                     if match:
                         self.status.last_match = match
@@ -173,6 +178,8 @@ class RobloxLogMonitor:
                         self.status.current_level = None
                         self.status.current_difficulty = None
                         self.status.last_activity = None
+                        self.status.celestial_fight = False
+                        self.callback("celestial_fight", False)
                         self.callback("level", None)
                         self.callback("difficulty", None)
                         self._emit_status()
