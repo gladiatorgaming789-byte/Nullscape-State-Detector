@@ -12,8 +12,31 @@ class LogParserTests(unittest.TestCase):
             "FindYourFlame",
         )
 
+    def test_parses_real_roblox_timestamp_and_thread_prefix(self):
+        line = (
+            "2026-12-24T21:09:35.932Z,13665.932617,9f6c,6,Info "
+            "[FLog::CreatorOutput] ItDoesntEndHere"
+        )
+        self.assertEqual(parse_creator_output(line), "ItDoesntEndHere")
+        match = identify_final_stand(line)
+        self.assertIsNotNone(match)
+        self.assertEqual(match.identifier, "ItDoesntEndHere")
+        self.assertEqual(match.label, "Final Stand (level 30+)")
+
+    def test_regular_creator_output_is_not_a_music_match(self):
+        line = (
+            "2026-12-24T21:09:30.032Z,13660.032227,9f6c,6,Info "
+            "[FLog::CreatorOutput] New State:  Completed"
+        )
+        self.assertEqual(parse_creator_output(line), "New State:  Completed")
+        self.assertIsNone(identify_final_stand(line))
+
     def test_ignores_other_log_categories(self):
         self.assertIsNone(identify_final_stand("[12.3] [FLog::Network] FindYourFlame"))
+        self.assertIsNone(identify_final_stand("[12.3] [FLog::CreatorWarning] FindYourFlame"))
+
+    def test_does_not_match_similarly_named_dflog_category(self):
+        self.assertIsNone(identify_final_stand("[12.3] [DFLog::CreatorOutput] FindYourFlame"))
 
     def test_identifies_both_music_markers(self):
         self.assertEqual(identify_final_stand("[x] [FLog::CreatorOutput] FindYourFlame").identifier, "FindYourFlame")
