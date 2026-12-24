@@ -121,10 +121,11 @@ class ScenarioMusicManager:
             self.rules = [dict(rule) for rule in rules]
             self._matched_rule_id = None
             self._last_signature = None
+            self._notify("Rules updated · waiting for a matching scenario")
 
     @staticmethod
-    def _matches(rule: dict, in_final_stand: bool, difficulty: str | None, phase: str | None) -> bool:
-        if not rule.get("enabled", True):
+    def _matches(rule: dict, connected: bool, in_final_stand: bool, difficulty: str | None, phase: str | None) -> bool:
+        if not connected or not rule.get("enabled", True):
             return False
         final_stand = rule.get("final_stand", "any")
         if final_stand == "yes" and not in_final_stand:
@@ -139,8 +140,8 @@ class ScenarioMusicManager:
             return False
         return bool(str(rule.get("audio_path", "")).strip())
 
-    def update(self, in_final_stand: bool, difficulty: str | None, phase: str | None) -> None:
-        signature = (bool(in_final_stand), difficulty, phase)
+    def update(self, in_final_stand: bool, difficulty: str | None, phase: str | None, connected: bool = True) -> None:
+        signature = (bool(connected), bool(in_final_stand), difficulty, phase)
         with self._lock:
             if signature == self._last_signature:
                 return
@@ -182,6 +183,7 @@ class ScenarioMusicManager:
                 self._playing_rule_id = None
                 self._matched_rule_id = None
                 self._last_signature = None
+                self._notify("Playback stopped")
 
     def _notify(self, message: str) -> None:
         if self.on_status:
