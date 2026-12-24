@@ -8,7 +8,8 @@ import time
 import uuid
 from typing import Callable
 
-from .log_parser import MusicMatch, identify_final_stand, identifies_celestial_fight_start, parse_bloxstrap_difficulty, parse_bloxstrap_level
+from .log_parser import MusicMatch, identify_final_stand, parse_bloxstrap_difficulty, parse_bloxstrap_level
+from .celestial_tracker import CelestialEncounterTracker
 
 
 @dataclass
@@ -40,6 +41,7 @@ class RobloxLogMonitor:
         self._identity: tuple[int, int] | None = None
         self._last_output_monotonic: float | None = None
         self._health_message: str | None = None
+        self._celestial_tracker = CelestialEncounterTracker()
 
     def start(self) -> None:
         if self._thread and self._thread.is_alive():
@@ -94,7 +96,10 @@ class RobloxLogMonitor:
         self.status.last_match_time = None
         self.status.last_activity = None
         self.status.celestial_fight = False
+        self._celestial_tracker.reset()
         self.callback("celestial_fight", False)
+        self.callback("celestial_fight_end", None)
+        self.callback("celestial_stage", None)
         self.callback("level", None)
         self.callback("difficulty", None)
         try:
@@ -141,9 +146,16 @@ class RobloxLogMonitor:
                     if difficulty is not None and difficulty != self.status.current_difficulty:
                         self.status.current_difficulty = difficulty
                         self.callback("difficulty", difficulty)
-                    if not self.status.celestial_fight and identifies_celestial_fight_start(line):
-                        self.status.celestial_fight = True
-                        self.callback("celestial_fight", True)
+                    celestial_event = self._celestial_tracker.process(line)
+                    if celestial_event:
+                        if celestial_event["kind"] == "encounter":
+                            self.callback("celestial_stage", celestial_event)
+                        elif celestial_event["state"] == "started":
+                            self.status.celestial_fight = True
+                            self.callback("celestial_fight", True)
+                        else:
+                            self.status.celestial_fight = False
+                            self.callback("celestial_fight_end", celestial_event)
                     match = identify_final_stand(line)
                     if match:
                         self.status.last_match = match
@@ -180,7 +192,10 @@ class RobloxLogMonitor:
                         self.status.current_difficulty = None
                         self.status.last_activity = None
                         self.status.celestial_fight = False
+                        self._celestial_tracker.reset()
                         self.callback("celestial_fight", False)
+                        self.callback("celestial_fight_end", None)
+                        self.callback("celestial_stage", None)
                         self.callback("level", None)
                         self.callback("difficulty", None)
                         self._emit_status()
