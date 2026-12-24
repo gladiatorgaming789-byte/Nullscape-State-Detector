@@ -303,6 +303,7 @@ class DetectorApp:
         self.difficulty_value.set("Not detected")
         self._celestial_fight_active = False
         self.celestial_value.set("Not detected")
+        self.celestial_encounter_value.set("Not detected")
         self.engine.update_level(None)
         self.level_value.set("No level detected")
         self.music_value.set("No Final Stand detected")
