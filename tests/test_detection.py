@@ -4,6 +4,7 @@ import unittest
 from pathlib import Path
 
 from nullscape_detector.event_history import EventHistory
+from nullscape_detector.log_monitor import RobloxLogMonitor
 
 from nullscape_detector.config import PHASES, default_config, validate_config
 from nullscape_detector.log_parser import (
@@ -121,6 +122,20 @@ class StateEngineTests(unittest.TestCase):
         engine.update_music(identify_final_stand("[x] [FLog::CreatorOutput] FindYourFlame"))
         engine.update_level(17)
         self.assertTrue(engine.state.in_final_stand)
+
+
+class LogMonitorSessionTests(unittest.TestCase):
+    def test_connection_status_is_a_snapshot_not_a_mutable_reference(self):
+        with tempfile.TemporaryDirectory() as directory:
+            log_path = Path(directory) / "Player.log"
+            log_path.write_text("initial", encoding="utf-8")
+            events = []
+            monitor = RobloxLogMonitor([directory], lambda kind, value: events.append((kind, value)))
+            monitor._switch_file(log_path)
+            monitor.status.message = "Receiving Roblox log output"
+            status = next(value for kind, value in events if kind == "status")
+            self.assertEqual(status.message, "Connected; reading active session log")
+            self.assertIsNotNone(status.session_id)
 
 
 class EventHistoryTests(unittest.TestCase):
