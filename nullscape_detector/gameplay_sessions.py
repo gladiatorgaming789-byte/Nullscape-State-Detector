@@ -39,6 +39,9 @@ class GameplaySessionStore:
         self._last_disconnect_at: float | None = None
         self._last_log_token: str | None = None
         self._disconnect_context: tuple[int | None, str | None] | None = None
+        self._reconnect_pending = False
+        self._seen_level_after_connect = False
+        self._seen_difficulty_after_connect = False
         self._load()
 
     @property
@@ -192,27 +195,40 @@ class GameplaySessionStore:
             now = time.time() if now_epoch is None else now_epoch
             if self._connected and token == self._last_log_token:
                 return
-            resumed = False
-            if self._active is not None:
-                expected = self._disconnect_context or (self._active.get("current_level"), self._active.get("difficulty"))
-                same_context = (self._level, self._difficulty) == expected
-                within_grace = self._last_disconnect_at is not None and now - self._last_disconnect_at <= self.RECONNECT_GRACE_SECONDS
-                if same_context and within_grace:
-                    resumed = True
-                    if token and token not in self._active["log_tokens"]:
-                        self._active["log_tokens"].append(token)
-                    self._event("Roblox log reconnected", "Gameplay session continued")
-                else:
-                    self._finish("Log session changed; gameplay end unconfirmed", now_epoch=now)
-            if not resumed:
+            can_reconnect = (
+                self._active is not None
+                and self._last_disconnect_at is not None
+                and now - self._last_disconnect_at <= self.RECONNECT_GRACE_SECONDS
+            )
+            if self._active is not None and not can_reconnect:
+                self._finish("Log session changed; gameplay end unconfirmed", now_epoch=now)
+            if not can_reconnect:
                 self._level = None
                 self._difficulty = None
             self._connected = True
             self._last_disconnect_at = None
-            self._disconnect_context = None
             self._last_log_token = token
-            self._maybe_start()
+            self._seen_level_after_connect = False
+            self._seen_difficulty_after_connect = False
+            self._reconnect_pending = bool(can_reconnect)
+            if not self._reconnect_pending:
+                self._disconnect_context = None
+            self._reconnect_pending = False
             self._save_locked()
+
+    def _resolve_reconnect(self) -> None:
+        if not self._reconnect_pending or not (self._seen_level_after_connect and self._seen_difficulty_after_connect):
+            return
+        if self._active is not None and (self._level, self._difficulty) == self._disconnect_context:
+            if self._last_log_token and self._last_log_token not in self._active["log_tokens"]:
+                self._active["log_tokens"].append(self._last_log_token)
+            self._event("Roblox log reconnected", "Gameplay session continued")
+        elif self._active is not None:
+            self._finish("Log session changed; gameplay end unconfirmed")
+        self._reconnect_pending = False
+        self._disconnect_context = None
+        self._maybe_start()
+        self._save_locked()
 
     def on_log_disconnected(self, reason: str = "Roblox log disconnected", now_epoch: float | None = None) -> None:
         with self._lock:
@@ -231,26 +247,36 @@ class GameplaySessionStore:
         with self._lock:
             previous = self._level
             self._level = level
-            if self._active is not None and self._connected and level is not None and level != previous:
+            if self._connected and level is not None:
+                self._seen_level_after_connect = True
+            if self._active is not None and self._connected and not self._reconnect_pending and level is not None and level != previous:
                 now = _now_iso()
                 self._active["current_level"] = level
                 self._active["end_level"] = level
                 self._active["level_history"].append({"timestamp": now, "value": level})
                 self._active["in_final_stand"] = False
                 self._event("Level changed", f"Level {previous} → Level {level}", now)
-            self._maybe_start()
+            if self._reconnect_pending:
+                self._resolve_reconnect()
+            else:
+                self._maybe_start()
             self._save_locked()
 
     def on_difficulty(self, difficulty: str | None) -> None:
         with self._lock:
             previous = self._difficulty
             self._difficulty = difficulty
-            if self._active is not None and self._connected and difficulty and difficulty != previous:
+            if self._connected and difficulty:
+                self._seen_difficulty_after_connect = True
+            if self._active is not None and self._connected and not self._reconnect_pending and difficulty and difficulty != previous:
                 now = _now_iso()
                 self._active["difficulty"] = difficulty
                 self._active["difficulty_history"].append({"timestamp": now, "value": difficulty})
                 self._event("Difficulty changed", f"{previous or 'Unknown'} → {difficulty}", now)
-            self._maybe_start()
+            if self._reconnect_pending:
+                self._resolve_reconnect()
+            else:
+                self._maybe_start()
             self._save_locked()
 
     def on_phase(self, phase: str | None, now_epoch: float | None = None) -> None:
