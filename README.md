@@ -1,11 +1,12 @@
 # Nullscape State Detector
 
-A Windows desktop utility that combines two independent signals from Nullscape:
+A Windows desktop utility that combines three independent signals from Nullscape:
 
 - **Pixel detector:** identifies Regular Round, Collapse, or Collecting Pylons by sampling one configured screen pixel.
-- **Roblox log detector:** watches the active Roblox session log for the Final Stand music identifiers `FindYourFlame` and `ItDoesntEndHere`.
+- **Final Stand music detector:** watches Roblox CreatorOutput log messages for `FindYourFlame` and `ItDoesntEndHere`.
+- **Level detector:** extracts the current numeric level from BloxstrapRPC rich-presence messages, such as `"state":"Level 41"`.
 
-The two signals are displayed separately. A Final Stand music identifier does not overwrite the pixel-detected phase.
+The three signals are displayed separately. Music detection does not overwrite the pixel phase, and the level is read from rich presence rather than inferred from either of the other signals.
 
 ## Requirements
 
@@ -41,9 +42,19 @@ The parser is matched to the comma-separated Roblox log layout shown in the proj
 2026-12-24T21:09:35.932Z,13665.932617,9f6c,6,Info [FLog::CreatorOutput] ItDoesntEndHere
 ```
 
-It extracts the message after the exact `[FLog::CreatorOutput]` marker. Other categories such as `[FLog::CreatorWarning]` and `[DFLog::CreatorOutput]` are ignored. Only the two supplied music identifiers trigger a Final Stand match; ordinary creator output (for example, `New State: Completed`) is ignored.
+It extracts the message after the exact `[FLog::CreatorOutput]` marker. Other categories such as `[FLog::CreatorWarning]` and `[DFLog::CreatorOutput]` are ignored. Only the two supplied music identifiers trigger a Final Stand match; ordinary creator output is ignored.
 
-The app checks the standard Roblox log directories under `%LOCALAPPDATA%\\Roblox\\logs` and `%USERPROFILE%\\AppData\\Local\\Roblox\\logs`, selects the most recently modified log, and tails appended lines.
+### Level extraction
+
+The app also parses BloxstrapRPC messages in CreatorOutput, for example:
+
+```text
+[FLog::CreatorOutput] [BloxstrapRPC] {"command":"SetRichPresence","data":{"details":"Nullscape - Casual Multiplayer","startTime":1798136451,"state":"Level 41"}}
+```
+
+Only a valid `SetRichPresence` JSON message with a `data.state` value matching `Level N` is accepted. Malformed JSON, unrelated RPC commands, other log categories, and non-level presence states are ignored. The GUI shows the latest level separately and clears it when the active Roblox log session changes. Repeated updates for the same level do not generate duplicate level events.
+
+The app checks the standard Roblox log directories under `%LOCALAPPDATA%\Roblox\logs` and `%USERPROFILE%\AppData\Local\Roblox\logs`, selects the most recently modified log, and tails appended lines.
 
 If Roblox is installed in a non-standard configuration, use **Settings → Add log folder**. The app does not modify Roblox files.
 
@@ -51,7 +62,7 @@ If Roblox is installed in a non-standard configuration, use **Settings → Add l
 
 - Pixel sampling runs independently from log monitoring.
 - A short stability filter reduces phase flicker.
-- The GUI displays the latest sampled RGB, coordinate, tolerance match, log file, and last recognized Final Stand identifier.
+- The GUI displays the latest sampled RGB, coordinate, tolerance match, log file, last recognized Final Stand identifier, and latest parsed level.
 - If a source stops updating, its status is marked stale/unavailable rather than silently treated as a new state.
 - Settings are saved to `config.json` beside the application. This file is excluded from Git.
 
@@ -61,7 +72,7 @@ If Roblox is installed in a non-standard configuration, use **Settings → Add l
 py -m unittest discover -s tests -v
 ```
 
-Tests cover the actual timestamp/thread-prefixed Roblox log line, exact category matching, both music identifiers, RGB matching, and configuration validation. They do not require Roblox or a display capture session.
+Tests cover the actual timestamp/thread-prefixed Roblox log line, exact category matching, both music identifiers, BloxstrapRPC level extraction and invalid payload handling, RGB matching, and configuration validation. They do not require Roblox or a display capture session.
 
 ## Troubleshooting
 
@@ -69,3 +80,4 @@ Tests cover the actual timestamp/thread-prefixed Roblox log line, exact category
 - **No Roblox log found:** confirm Roblox is running, then add its log folder in Settings.
 - **Wrong phase / flickering:** choose a stable pixel and increase that phase's tolerance slightly. Avoid animated or antialiased edges.
 - **Collapse color changed:** recalibrate Collapse after changing Nullscape's alternate-colors setting.
+- **Level not shown:** confirm that Roblox is emitting a BloxstrapRPC `SetRichPresence` message whose `data.state` is formatted as `Level N`.
