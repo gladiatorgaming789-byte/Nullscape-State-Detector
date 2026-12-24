@@ -228,8 +228,10 @@ class DetectorApp:
                 rgb_label.configure(text=f"RGB: {center[0]}, {center[1]}, {center[2]}   •   Zoom: 11×")
                 win_w = canvas.winfo_reqwidth() + 14
                 win_h = canvas.winfo_reqheight() + 43
-                mx = min(max(8, x + 24), max(8, screen_w - win_w - 8))
-                my = min(max(8, y + 24), max(8, screen_h - win_h - 8))
+                mx = x + 24 if x + 24 + win_w <= screen_w else x - win_w - 24
+                my = y + 24 if y + 24 + win_h <= screen_h else y - win_h - 24
+                mx = min(max(8, mx), max(8, screen_w - win_w - 8))
+                my = min(max(8, my), max(8, screen_h - win_h - 8))
                 magnifier.geometry(f"+{mx}+{my}")
             except Exception as exc:
                 rgb_label.configure(text=f"Magnifier unavailable: {exc}")
