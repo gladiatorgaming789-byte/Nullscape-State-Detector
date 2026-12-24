@@ -104,7 +104,10 @@ class DetectorApp:
                     self.engine.update_music(value)
                     self.music_value.set(self.engine.state.music)
                     self.log_match.set(f"Last match: {value.identifier} ({value.label})")
-                elif kind == "level":\n                    self.engine.update_level(value)\n                    self.level_value.set(self.engine.state.level)\n                elif kind == "status":
+                elif kind == "level":
+                    self.engine.update_level(value)
+                    self.level_value.set(self.engine.state.level)
+                elif kind == "status":
                     self.log_status.set(value.message)
                     self.log_path.set(value.path or "No log selected")
         except queue.Empty:
