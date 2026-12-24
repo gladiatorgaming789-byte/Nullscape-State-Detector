@@ -58,7 +58,17 @@ The app checks the standard Roblox log directories under `%LOCALAPPDATA%\Roblox\
 
 If Roblox is installed in a non-standard configuration, use **Settings → Add log folder**. The app does not modify Roblox files.
 
-## Detection behavior
+## Gameplay event timeline
+
+The main window includes a live, filterable event timeline. It records:
+
+- Phase transitions detected by the calibrated pixel.
+- Final Stand entry when a recognized music identifier first appears, and exit when a level change ends the detected state.
+- Numeric level changes from BloxstrapRPC.
+- Roblox log connection, disconnection, monitoring stop, and log-session changes.
+
+Events are saved automatically to `event_history.json` beside the application. Each Roblox log session receives its own session identifier, including when Roblox rotates or replaces a log file at the same path. The timeline displays a shortened session identifier so events from different runs can be distinguished. History is capped at 2,000 events, displays the newest 500 matching entries, and can be filtered by category or cleared from the GUI. The history file is local and excluded from Git.
+
 
 - Pixel sampling runs independently from log monitoring.
 - A short stability filter reduces phase flicker.
