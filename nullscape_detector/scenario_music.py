@@ -100,7 +100,7 @@ class ScenarioMusicManager:
         self.rules = [dict(rule) for rule in rules]
         self.player = player
         self.on_status = on_status
-        self._last_signature: tuple[bool, bool, str | None, str | None] | None = None
+        self._last_signature: tuple[bool, bool, str | None, str | None, int | None] | None = None
         self._matched_rule_id: str | None = None
         self._playing_rule_id: str | None = None
         self._lock = threading.RLock()
@@ -122,7 +122,7 @@ class ScenarioMusicManager:
             self._notify("Rules updated · waiting for a matching scenario")
 
     @staticmethod
-    def _matches(rule: dict, connected: bool, in_final_stand: bool, difficulty: str | None, phase: str | None) -> bool:
+    def _matches(rule: dict, connected: bool, in_final_stand: bool, difficulty: str | None, phase: str | None, level: int | None) -> bool:
         if not connected or not rule.get("enabled", True):
             return False
         final_stand = rule.get("final_stand", "any")
@@ -136,10 +136,26 @@ class ScenarioMusicManager:
         wanted_phase = rule.get("phase", "any")
         if wanted_phase != "any" and phase != wanted_phase:
             return False
+        minimum = rule.get("min_level")
+        maximum = rule.get("max_level")
+        if minimum is not None or maximum is not None:
+            if level is None:
+                return False
+            if minimum is not None and level < minimum:
+                return False
+            if maximum is not None and level > maximum:
+                return False
         return bool(str(rule.get("audio_path", "")).strip())
 
-    def update(self, in_final_stand: bool, difficulty: str | None, phase: str | None, connected: bool = True) -> None:
-        signature = (bool(connected), bool(in_final_stand), difficulty, phase)
+    def update(
+        self,
+        in_final_stand: bool,
+        difficulty: str | None,
+        phase: str | None,
+        connected: bool = True,
+        level: int | None = None,
+    ) -> None:
+        signature = (bool(connected), bool(in_final_stand), difficulty, phase, level)
         with self._lock:
             if signature == self._last_signature:
                 return
