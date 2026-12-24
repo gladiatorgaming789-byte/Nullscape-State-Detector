@@ -58,6 +58,7 @@ class GameplaySessionStore:
     def _copy_session(session: dict[str, Any]) -> dict[str, Any]:
         copied = dict(session)
         copied["phase_seconds"] = dict(session.get("phase_seconds", {}))
+        copied["phase_counts"] = dict(session.get("phase_counts", {}))
         copied["difficulty_history"] = list(session.get("difficulty_history", []))
         copied["level_history"] = list(session.get("level_history", []))
         copied["events"] = [dict(event) for event in session.get("events", [])]
@@ -145,6 +146,7 @@ class GameplaySessionStore:
             "difficulty_history": [{"timestamp": now, "value": self._difficulty}],
             "level_history": [{"timestamp": now, "value": self._level}],
             "phase_seconds": {phase: 0.0 for phase in PHASES},
+            "phase_counts": {phase: 0 for phase in PHASES},
             "last_phase": None,
             "last_phase_at": now_epoch,
             "final_stand_entries": 0,
@@ -288,6 +290,7 @@ class GameplaySessionStore:
                 return
             self._accumulate_phase(now_epoch)
             self._active["last_phase"] = phase
+            self._active["phase_counts"][phase] = int(self._active["phase_counts"].get(phase, 0)) + 1
             if now_epoch is None:
                 import time
                 now_epoch = time.time()
