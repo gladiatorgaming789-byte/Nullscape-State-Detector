@@ -129,7 +129,6 @@ class DetectorApp:
                 kind, value = self.events.get_nowait()
                 if kind == "pixel":
                     self._last_pixel = value
-                    previous_phase = self.engine.state.phase
                     self.engine.update_pixel(value)
                     self.phase_value.set(self.engine.state.phase)
                     if value.phase and value.phase != self._last_recorded_phase:
