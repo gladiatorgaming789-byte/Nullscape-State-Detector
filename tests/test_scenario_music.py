@@ -25,6 +25,8 @@ def rule(rule_id="extreme-final", **overrides):
         "enabled": True,
         "final_stand": "yes",
         "difficulty": "Extreme",
+        "min_level": None,
+        "max_level": None,
         "phase": "any",
         "stop_on_exit": True,
     }
@@ -74,6 +76,33 @@ class ScenarioMusicTests(unittest.TestCase):
         manager.update(True, "Extreme", "Regular Round")
         self.assertEqual(player.played, ["collapse.wav", "regular.wav"])
         self.assertEqual(player.loops, [True, True])
+
+    def test_inclusive_minimum_and_maximum_level_bounds(self):
+        player = FakePlayer()
+        manager = ScenarioMusicManager([rule(min_level=30, max_level=45)], player)
+        manager.update(True, "Extreme", None, level=29)
+        self.assertEqual(player.played, [])
+        manager.update(True, "Extreme", None, level=30)
+        self.assertEqual(player.played, [rule()["audio_path"]])
+        manager.update(True, "Extreme", None, level=45)
+        self.assertEqual(len(player.played), 1)
+        manager.update(True, "Extreme", None, level=46)
+        self.assertEqual(player.stops, 1)
+
+    def test_level_bounds_support_open_ended_ranges_and_require_level(self):
+        player = FakePlayer()
+        manager = ScenarioMusicManager([rule(min_level=40)], player)
+        manager.update(True, "Extreme", None, level=None)
+        self.assertEqual(player.played, [])
+        manager.update(True, "Extreme", None, level=40)
+        self.assertEqual(len(player.played), 1)
+
+        player2 = FakePlayer()
+        manager2 = ScenarioMusicManager([rule(max_level=20)], player2)
+        manager2.update(True, "Extreme", None, level=21)
+        self.assertEqual(player2.played, [])
+        manager2.update(True, "Extreme", None, level=20)
+        self.assertEqual(len(player2.played), 1)
 
     def test_loop_setting_is_passed_to_the_audio_player(self):
         player = FakePlayer()
