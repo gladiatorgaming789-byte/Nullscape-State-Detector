@@ -7,6 +7,7 @@ from nullscape_detector.log_parser import (
     parse_creator_output,
 )
 from nullscape_detector.pixel_detector import identify_phase, match_rgb
+from nullscape_detector.state_engine import StateEngine
 
 
 class LogParserTests(unittest.TestCase):
@@ -96,6 +97,25 @@ class ConfigTests(unittest.TestCase):
     def test_default_colors_are_uncalibrated(self):
         config = default_config()
         self.assertTrue(all(config["pixel"]["colors"][phase] is None for phase in PHASES))
+
+
+class StateEngineTests(unittest.TestCase):
+    def test_final_stand_activates_on_music_and_clears_on_level_change(self):
+        engine = StateEngine()
+        engine.update_level(41)  # Initial level establishes the baseline.
+        engine.update_music(identify_final_stand("[x] [FLog::CreatorOutput] ItDoesntEndHere"))
+        self.assertTrue(engine.state.in_final_stand)
+        self.assertEqual(engine.state.music, "Final Stand (level 30+) — ItDoesntEndHere")
+
+        engine.update_level(42)
+        self.assertFalse(engine.state.in_final_stand)
+        self.assertEqual(engine.state.music, "Not in Final Stand")
+
+    def test_first_level_update_does_not_clear_new_music_detection(self):
+        engine = StateEngine()
+        engine.update_music(identify_final_stand("[x] [FLog::CreatorOutput] FindYourFlame"))
+        engine.update_level(17)
+        self.assertTrue(engine.state.in_final_stand)
 
 
 if __name__ == "__main__":
