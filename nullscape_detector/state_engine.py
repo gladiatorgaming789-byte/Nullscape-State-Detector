@@ -37,7 +37,7 @@ class StateEngine:
 
     def update_level(self, level: int | None) -> CombinedState:
         previous_level = self.state.level
-        if level is not None and previous_level is not None and level != previous_level:
+        if level is not None and previous_level not in (None, "No level detected") and f"Level {level}" != previous_level:
             self.state.in_final_stand = False
             self.state.music = "Not in Final Stand"
         elif level is None:
