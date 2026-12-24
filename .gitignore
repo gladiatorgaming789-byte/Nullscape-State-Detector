@@ -6,3 +6,4 @@ config.json
 data/
 *.log
 event_history.json
+gameplay_sessions.json
