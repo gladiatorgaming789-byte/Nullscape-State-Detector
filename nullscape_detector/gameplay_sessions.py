@@ -290,7 +290,8 @@ class GameplaySessionStore:
                 return
             self._accumulate_phase(now_epoch)
             self._active["last_phase"] = phase
-            self._active["phase_counts"][phase] = int(self._active["phase_counts"].get(phase, 0)) + 1
+            phase_counts = self._active.setdefault("phase_counts", {name: 0 for name in PHASES})
+            phase_counts[phase] = int(phase_counts.get(phase, 0)) + 1
             if now_epoch is None:
                 import time
                 now_epoch = time.time()
