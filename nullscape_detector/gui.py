@@ -18,8 +18,8 @@ class DetectorApp:
     def __init__(self):
         self.root = tk.Tk()
         self.root.title("Nullscape State Detector")
-        self.root.geometry("900x590")
-        self.root.minsize(650, 480)
+        self.root.geometry("1040x640")
+        self.root.minsize(780, 520)
         self.config = load_config()
         self.events: queue.Queue = queue.Queue()
         self.engine = StateEngine()
@@ -53,6 +53,7 @@ class DetectorApp:
         self.phase_value = self._status_card(top, "GAMEPLAY PHASE", "Waiting for pixel signal")
         self.music_value = self._status_card(top, "FINAL STAND MUSIC", "No identifier detected")
         self.level_value = self._status_card(top, "ROBLOX LEVEL", "No level detected")
+        self.difficulty_value = self._status_card(top, "DIFFICULTY", "Not detected")
 
         pixel = ttk.LabelFrame(outer, text="Pixel detector", padding=12)
         pixel.pack(fill="x", pady=6)
@@ -87,7 +88,7 @@ class DetectorApp:
         self.history_filter = tk.StringVar(value="All events")
         filter_box = ttk.Combobox(
             history_controls, textvariable=self.history_filter,
-            values=("All events", "Phase", "Final Stand", "Level", "Connection"),
+            values=("All events", "Phase", "Final Stand", "Level", "Difficulty", "Connection"),
             state="readonly", width=16
         )
         filter_box.pack(side="left", padx=(6, 12))
@@ -160,6 +161,14 @@ class DetectorApp:
                             self._record_event("Final Stand", "Final Stand ended", f"Level advanced to {self.engine.state.level}")
                     elif value is None:
                         self.music_value.set("No Final Stand detected")
+                elif kind == "difficulty":
+                    previous_difficulty = getattr(self, "_current_difficulty", None)
+                    self._current_difficulty = value
+                    self.difficulty_value.set(value or "Not detected")
+                    if value is not None and previous_difficulty != value:
+                        event_name = "Difficulty detected" if previous_difficulty is None else "Difficulty changed"
+                        details = value if previous_difficulty is None else f"{previous_difficulty} → {value}"
+                        self._record_event("Difficulty", event_name, details)
                 elif kind == "status":
                     self.log_status.set(value.message)
                     self.log_path.set(value.path or "No log selected")
@@ -214,6 +223,8 @@ class DetectorApp:
         self._active_session_id = session_token or uuid.uuid4().hex
         self._active_log_path = normalized
         self._active_log_token = session_token
+        self._current_difficulty = None
+        self.difficulty_value.set("Not detected")
         self._record_event("Connection", "Roblox connected", normalized or "Active log detected")
 
     def _end_log_session(self, reason):
@@ -223,6 +234,8 @@ class DetectorApp:
         self._active_session_id = None
         self._active_log_path = None
         self._active_log_token = None
+        self._current_difficulty = None
+        self.difficulty_value.set("Not detected")
 
     def toggle_detection(self):
         if self._running:
