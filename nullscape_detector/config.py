@@ -76,6 +76,14 @@ def validate_config(raw: Any) -> dict[str, Any]:
             phase = item.get("phase", "any")
             if phase != "any" and phase not in PHASES:
                 phase = "any"
+            min_level = item.get("min_level")
+            max_level = item.get("max_level")
+            if isinstance(min_level, bool) or not isinstance(min_level, int) or min_level < 1:
+                min_level = None
+            if isinstance(max_level, bool) or not isinstance(max_level, int) or max_level < 1:
+                max_level = None
+            if min_level is not None and max_level is not None and min_level > max_level:
+                min_level, max_level = None, None
             clean_rules.append({
                 "id": rule_id,
                 "name": name.strip(),
@@ -83,6 +91,8 @@ def validate_config(raw: Any) -> dict[str, Any]:
                 "enabled": item.get("enabled") is not False,
                 "final_stand": final_stand,
                 "difficulty": difficulty,
+                "min_level": min_level,
+                "max_level": max_level,
                 "phase": phase,
                 "stop_on_exit": item.get("stop_on_exit") is not False,
                 "loop": item.get("loop") is not False,
