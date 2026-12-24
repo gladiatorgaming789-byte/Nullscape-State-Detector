@@ -20,6 +20,7 @@ class LogStatus:
     last_activity: float | None = None
     current_level: int | None = None
     current_difficulty: str | None = None
+    celestial_fight: bool = False
     session_id: str | None = None
 
 
