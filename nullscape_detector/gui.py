@@ -70,6 +70,7 @@ class DetectorApp:
         self.music_value = self._status_card(top, "FINAL STAND MUSIC", "No identifier detected")
         self.level_value = self._status_card(top, "ROBLOX LEVEL", "No level detected")
         self.difficulty_value = self._status_card(top, "DIFFICULTY", "Not detected")
+        self.celestial_value = self._status_card(top, "CELESTIAL FIGHT", "Not detected")
 
         pixel = ttk.LabelFrame(outer, text="Pixel detector", padding=12)
         pixel.pack(fill="x", pady=6)
@@ -107,7 +108,7 @@ class DetectorApp:
         self.history_filter = tk.StringVar(value="All events")
         filter_box = ttk.Combobox(
             history_controls, textvariable=self.history_filter,
-            values=("All events", "Phase", "Final Stand", "Level", "Difficulty", "Connection"),
+            values=("All events", "Phase", "Final Stand", "Celestial Fight", "Level", "Difficulty", "Connection"),
             state="readonly", width=16
         )
         filter_box.pack(side="left", padx=(6, 12))
@@ -188,6 +189,15 @@ class DetectorApp:
                     elif value is None:
                         self.music_value.set("No Final Stand detected")
                     self._update_scenario_music()
+                elif kind == "celestial_fight":
+                    active = bool(value)
+                    previous = getattr(self, "_celestial_fight_active", False)
+                    self._celestial_fight_active = active
+                    self.celestial_value.set("FIGHT STARTED" if active else "Not detected")
+                    if active and not previous:
+                        details = "Final dialogue detected: YOU SHALL WILT IN THIS DANCE WITH ME."
+                        self._record_event("Celestial Fight", "Celestial Fight started", details)
+                        self.sessions.on_event("Celestial Fight started", details)
                 elif kind == "difficulty":
                     previous_difficulty = getattr(self, "_current_difficulty", None)
                     self._current_difficulty = value
