@@ -7,7 +7,8 @@ import time
 import tkinter as tk
 from tkinter import filedialog, messagebox, simpledialog, ttk
 
-from .config import CONFIG_PATH, PHASES, load_config, save_config
+from .config import APP_DIR, CONFIG_PATH, PHASES, load_config, save_config
+from .event_history import EventHistory
 from .log_monitor import RobloxLogMonitor
 from .pixel_detector import PixelMonitor, PixelReading
 from .state_engine import StateEngine
@@ -22,6 +23,9 @@ class DetectorApp:
         self.config = load_config()
         self.events: queue.Queue = queue.Queue()
         self.engine = StateEngine()
+        self.history = EventHistory(APP_DIR / "event_history.json")
+        self._active_session_id: str | None = None
+        self._active_log_path: str | None = None
         self.log_monitor = RobloxLogMonitor(self.config["log_folders"], self._post)
         self.pixel_monitor = PixelMonitor(self.config, self._post)
         self._running = False
@@ -60,7 +64,7 @@ class DetectorApp:
         pixel.columnconfigure(0, weight=1)
 
         logs = ttk.LabelFrame(outer, text="Roblox log detector", padding=12)
-        logs.pack(fill="both", expand=True, pady=6)
+        logs.pack(fill="x", pady=6)
         self.log_status = tk.StringVar(value="Waiting for Roblox log")
         self.log_path = tk.StringVar(value="No log selected")
         self.log_match = tk.StringVar(value="Last match: none")
@@ -73,6 +77,35 @@ class DetectorApp:
         self.run_button.pack(side="left")
         ttk.Button(controls, text="Settings", command=self.open_settings).pack(side="left", padx=8)
         ttk.Button(controls, text="Save configuration", command=self.save).pack(side="left")
+        history_frame = ttk.LabelFrame(outer, text="Gameplay event timeline", padding=10)
+        history_frame.pack(fill="both", expand=True, pady=(6, 0))
+        history_controls = ttk.Frame(history_frame)
+        history_controls.pack(fill="x", pady=(0, 7))
+        ttk.Label(history_controls, text="Show:").pack(side="left")
+        self.history_filter = tk.StringVar(value="All events")
+        filter_box = ttk.Combobox(
+            history_controls, textvariable=self.history_filter,
+            values=("All events", "Phase", "Final Stand", "Level", "Connection"),
+            state="readonly", width=16
+        )
+        filter_box.pack(side="left", padx=(6, 12))
+        filter_box.bind("<<ComboboxSelected>>", lambda _event: self._render_event_history())
+        ttk.Button(history_controls, text="Clear history", command=self.clear_event_history).pack(side="right")
+        self.history_count = tk.StringVar(value="0 events")
+        ttk.Label(history_controls, textvariable=self.history_count, foreground="#555").pack(side="right", padx=10)
+        columns = ("time", "event", "details")
+        self.history_tree = ttk.Treeview(history_frame, columns=columns, show="headings", height=8)
+        self.history_tree.heading("time", text="TIME")
+        self.history_tree.heading("event", text="EVENT")
+        self.history_tree.heading("details", text="DETAILS")
+        self.history_tree.column("time", width=145, minwidth=125, stretch=False)
+        self.history_tree.column("event", width=175, minwidth=125, stretch=False)
+        self.history_tree.column("details", width=480, minwidth=160, stretch=True)
+        history_scroll = ttk.Scrollbar(history_frame, orient="vertical", command=self.history_tree.yview)
+        self.history_tree.configure(yscrollcommand=history_scroll.set)
+        self.history_tree.pack(side="left", fill="both", expand=True)
+        history_scroll.pack(side="right", fill="y")
+        self._render_event_history()
         ttk.Label(outer, text="Final Stand music is read from Roblox logs; it does not replace the pixel phase.",
                   foreground="#555").pack(anchor="w", pady=(8, 0))
 
@@ -92,8 +125,11 @@ class DetectorApp:
                 kind, value = self.events.get_nowait()
                 if kind == "pixel":
                     self._last_pixel = value
+                    previous_phase = self.engine.state.phase
                     self.engine.update_pixel(value)
                     self.phase_value.set(self.engine.state.phase)
+                    if value.phase and value.phase != previous_phase:
+                        self._record_event("Phase", "Phase changed", f"{previous_phase} → {value.phase}")
                     if value.rgb:
                         self.pixel_rgb.set(f"RGB: {value.rgb[0]}, {value.rgb[1]}, {value.rgb[2]}")
                     else:
@@ -101,29 +137,91 @@ class DetectorApp:
                     self.pixel_info.set(f"Coordinate: {value.x}, {value.y}" if value.x is not None else "Coordinate: not configured")
                     self.pixel_match.set(value.error or ("Color matched" if value.within_tolerance else "No unique color match"))
                 elif kind == "music":
+                    was_in_final_stand = self.engine.state.in_final_stand
                     self.engine.update_music(value)
                     self.music_value.set("IN FINAL STAND")
                     self.log_match.set(f"Detected: {value.identifier} ({value.label})")
+                    if not was_in_final_stand:
+                        self._record_event("Final Stand", "Final Stand entered", f"{value.identifier} — {value.label}")
                 elif kind == "level":
                     previous_level = self.engine.state.level
+                    was_in_final_stand = self.engine.state.in_final_stand
                     self.engine.update_level(value)
                     self.level_value.set(self.engine.state.level)
                     if value is not None and previous_level != "No level detected" and previous_level != self.engine.state.level:
                         self.music_value.set("Not in Final Stand")
+                        self._record_event("Level", "Level changed", f"{previous_level} → {self.engine.state.level}")
+                        if was_in_final_stand:
+                            self._record_event("Final Stand", "Final Stand ended", f"Level advanced to {self.engine.state.level}")
                     elif value is None:
                         self.music_value.set("No Final Stand detected")
                 elif kind == "status":
                     self.log_status.set(value.message)
                     self.log_path.set(value.path or "No log selected")
+                    if value.message.startswith("Connected;"):
+                        self._start_log_session(value.path)
+                    elif value.message == "No Roblox log found":
+                        self._end_log_session("Roblox disconnected")
         except queue.Empty:
             pass
         self.root.after(100, self._drain_events)
+
+    def _record_event(self, category, event, details=""):
+        try:
+            self.history.add(category, event, details, self._active_session_id)
+            self._render_event_history()
+        except OSError as exc:
+            self.log_status.set(f"Event history could not be saved: {exc}")
+
+    def _render_event_history(self):
+        if not hasattr(self, "history_tree"):
+            return
+        for item in self.history_tree.get_children():
+            self.history_tree.delete(item)
+        selected = self.history_filter.get() if hasattr(self, "history_filter") else "All events"
+        events = self.history.events
+        visible = [item for item in events if selected == "All events" or item["category"] == selected]
+        for item in reversed(visible[-500:]):
+            try:
+                stamp = time.strftime("%H:%M:%S", time.strptime(item["timestamp"][:19], "%Y-%m-%dT%H:%M:%S"))
+            except (ValueError, TypeError):
+                stamp = item["timestamp"]
+            self.history_tree.insert("", "end", iid=item["id"], values=(stamp, item["event"], item["details"]))
+        self.history_count.set(f"{len(visible)} events")
+
+    def clear_event_history(self):
+        if not messagebox.askyesno("Clear event history", "Delete all saved gameplay events?", parent=self.root):
+            return
+        try:
+            self.history.clear()
+            self._render_event_history()
+        except OSError as exc:
+            messagebox.showerror("Could not clear history", str(exc), parent=self.root)
+
+    def _start_log_session(self, path):
+        normalized = str(path or "")
+        if self._active_session_id and normalized == self._active_log_path:
+            return
+        if self._active_session_id:
+            self._end_log_session("Roblox log session changed")
+        import uuid
+        self._active_session_id = uuid.uuid4().hex
+        self._active_log_path = normalized
+        self._record_event("Connection", "Roblox connected", normalized or "Active log detected")
+
+    def _end_log_session(self, reason):
+        if not self._active_session_id:
+            return
+        self._record_event("Connection", reason, self._active_log_path or "")
+        self._active_session_id = None
+        self._active_log_path = None
 
     def toggle_detection(self):
         if self._running:
             self.pixel_monitor.stop()
             self.log_monitor.stop()
             self._running = False
+            self._end_log_session("Log monitoring stopped")
             self.run_button.configure(text="Start detection")
             self.log_status.set("Detection stopped")
         else:
@@ -339,6 +437,7 @@ class DetectorApp:
         if self._running:
             self.pixel_monitor.stop()
             self.log_monitor.stop()
+            self._end_log_session("Log monitoring stopped")
         self.root.destroy()
 
     def run(self):
