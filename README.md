@@ -6,7 +6,7 @@ A Windows desktop utility that combines three independent signals from Nullscape
 - **Final Stand music detector:** watches Roblox CreatorOutput log messages for `FindYourFlame` and `ItDoesntEndHere`.
 - **Level detector:** extracts the current numeric level from BloxstrapRPC rich-presence messages, such as `"state":"Level 41"`.
 - **Difficulty detector:** extracts the difficulty from BloxstrapRPC `data.details`, such as `"Nullscape - Casual Multiplayer"`.
-- **Celestial Fight detector:** recognizes the final pre-fight dialogue line in Roblox CreatorOutput and marks the fight as started.
+- **Celestial encounter tracker:** recognizes distinctive dialogue markers for Encounters 1–5, then separately detects the fight start and the opening line of the post-fight dialogue.
 
 The three signals are displayed separately. Music detection does not overwrite the pixel phase, and the level is read from rich presence rather than inferred from either of the other signals.
 
@@ -44,7 +44,7 @@ The parser is matched to the comma-separated Roblox log layout shown in the proj
 2026-12-24T21:09:35.932Z,13665.932617,9f6c,6,Info [FLog::CreatorOutput] ItDoesntEndHere
 ```
 
-It extracts the message after the exact `[FLog::CreatorOutput]` marker. Other categories such as `[FLog::CreatorWarning]` and `[DFLog::CreatorOutput]` are ignored. Only the two supplied music identifiers trigger a Final Stand match; ordinary creator output is ignored. Celestial Fight detection is separate: it activates only when a CreatorOutput message ends with `YOU SHALL WILT IN THIS DANCE WITH ME.` (the preceding Lua table pointer is dynamic and is ignored). That line is treated as the fight-start boundary, as observed in the supplied log sample. The status remains active until the Roblox log session changes or monitoring disconnects; no unobserved fight-end phrase is assumed.
+It extracts the message after the exact `[FLog::CreatorOutput]` marker. Other categories such as `[FLog::CreatorWarning]` and `[DFLog::CreatorOutput]` are ignored. Only the two supplied music identifiers trigger a Final Stand match; ordinary creator output is ignored. Celestial dialogue is tracked independently from music and pixel phases. The tracker recognizes Encounter 1 at `WERE YOU THE ONES TO WAKE ME?`, Encounter 2 at `HAVE YOU NOT GOTTEN YOUR ANSWERS?`, Encounter 3 at `NOTHING BUT INCESSANT NOISE.`, Encounter 4 at `YOU ARE A PLAGUE, LIKE THE REST OF THEM.`, and Encounter 5 at `ENOUGH.`. The first encounter is provisional until its distinctive question appears. Encounters 2 and 3 share several lines, so the Encounter 3 marker—not the repeated dialogue—is used for that transition. The fight starts at `YOU SHALL WILT IN THIS DANCE WITH ME.` and ends when the post-fight dialogue begins with `YOU HOLD WHAT THAT FLOWER ROTTED WITHOUT,`. Dynamic Lua table pointers are stripped before matching. Repeated or earlier dialogue does not move the tracker backwards.
 
 ### Level extraction
 
@@ -68,7 +68,7 @@ The main window includes a live, filterable event timeline. It records:
 - Final Stand entry when a recognized music identifier first appears, and exit when a level change ends the detected state.
 - Numeric level changes from BloxstrapRPC.
 - Difficulty detection and changes from BloxstrapRPC.
-- Celestial Fight start when the final dialogue line is logged.
+- Celestial encounter transitions (1–5), fight start, and post-fight dialogue start.
 - Roblox log connection, disconnection, monitoring stop, and log-session changes.
 
 Events are saved automatically to `event_history.json` beside the application. Each Roblox log session receives its own session identifier, including when Roblox rotates or replaces a log file at the same path. The timeline displays a shortened session identifier so events from different runs can be distinguished. History is capped at 2,000 events, displays the newest 500 matching entries, and can be filtered by category or cleared from the GUI. The history file is local and excluded from Git.
