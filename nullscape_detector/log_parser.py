@@ -4,10 +4,11 @@ from dataclasses import dataclass
 import json
 import re
 
-_CREATOR_OUTPUT_RE = re.compile(r"(?<![A-Za-z0-9_])\[FLog::CreatorOutput\]\s*(.*)$")
-_LEVEL_RE = re.compile(r"^Level\s+(\d+)$", re.IGNORECASE)
-_DIFFICULTY_RE = re.compile(r"^Nullscape\s*-\s*(.+?)\s+Multiplayer$", re.IGNORECASE)
+_CREATOR_OUTPUT_RE = re.compile(r"(?<![A-Za-z0-9_])\\[FLog::CreatorOutput\\]\\s*(.*)$")
+_LEVEL_RE = re.compile(r"^Level\\s+(\\d+)$", re.IGNORECASE)
+_DIFFICULTY_RE = re.compile(r"^Nullscape\\s*-\\s*(.+?)\\s+Multiplayer$", re.IGNORECASE)
 _BLOXSTRAP_MARKER = "[BloxstrapRPC]"
+CELESTIAL_FIGHT_START_LINE = "YOU SHALL WILT IN THIS DANCE WITH ME."
 IDENTIFIERS = {
     "FindYourFlame": "Final Stand (levels 15–29)",
     "ItDoesntEndHere": "Final Stand (level 30+)",
@@ -21,7 +22,7 @@ class MusicMatch:
 
 
 def parse_creator_output(line: str) -> str | None:
-    match = _CREATOR_OUTPUT_RE.search(line.rstrip("\r\n"))
+    match = _CREATOR_OUTPUT_RE.search(line.rstrip("\\r\\n"))
     return match.group(1).strip() if match else None
 
 
@@ -33,6 +34,17 @@ def identify_final_stand(line: str) -> MusicMatch | None:
         if re.search(rf"(?<![A-Za-z0-9_]){re.escape(identifier)}(?![A-Za-z0-9_])", message):
             return MusicMatch(identifier, label)
     return None
+
+
+def identifies_celestial_fight_start(line: str) -> bool:
+    """Return true only for the final pre-fight dialogue line in CreatorOutput."""
+    message = parse_creator_output(line)
+    if not message:
+        return False
+    # Roblox prefixes the dialogue with a changing Lua table address. Match
+    # the dialogue suffix, not the unstable pointer or unrelated chatter.
+    dialogue = message.rsplit(" ", 1)[-1] if message.endswith(CELESTIAL_FIGHT_START_LINE) else message
+    return dialogue.casefold().endswith(CELESTIAL_FIGHT_START_LINE.casefold())
 
 
 def _parse_bloxstrap_data(line: str) -> dict | None:
