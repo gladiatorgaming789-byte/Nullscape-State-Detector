@@ -64,7 +64,8 @@ class CelestialEncounterTracker:
             }
 
         for encounter, marker in STAGE_MARKERS:
-            if marker not in dialogue:
+            matched = dialogue.strip() == marker if encounter == 5 else marker in dialogue
+            if not matched:
                 continue
             if self.encounter is not None and encounter <= self.encounter:
                 return None
