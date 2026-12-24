@@ -86,9 +86,10 @@ Use **Music rules** in the main window to make the app play a local soundtrack w
 - **Final Stand:** In Final Stand
 - **Difficulty:** Extreme
 - **Gameplay phase:** Any
+- **Minimum level / Maximum level:** set an inclusive level range, such as 30 through 45
 - **Audio file:** your local copy of the track you want to hear
 
-The rule matches only when all specified conditions are true. Difficulty matching is case-insensitive and exact after trimming whitespace. A blank difficulty and **Any** phase do not constrain the rule. Rules are checked from top to bottom; the first enabled match wins. A track starts when its rule becomes active, not on every repeated log or pixel update. Tracks loop by default while the scenario remains active. By default, playback stops when the scenario no longer matches; looping and stop-on-exit can each be changed per rule.
+The rule matches only when all specified conditions are true. Difficulty matching is case-insensitive and exact after trimming whitespace. A blank difficulty and **Any** phase do not constrain the rule. Level bounds are inclusive: the example range matches Levels 30 through 45. Either bound can be left blank to make the range open-ended; leaving both blank allows any level. When a rule has a level bound, playback waits until a valid current level is detected. The minimum cannot be greater than the maximum. Rules are checked from top to bottom; the first enabled match wins. A track starts when its rule becomes active, not on every repeated log or pixel update. Tracks loop by default while the scenario remains active. By default, playback stops when the scenario no longer matches; looping and stop-on-exit can each be changed per rule.
 
 Audio files are selected from your computer; the app does not download or bundle music. Windows playback currently supports local MP3 and WAV files through the built-in Windows Media Control Interface. If the selected file is moved, deleted, or unsupported by Windows' media components, the status line reports the playback error. Rules are stored in the existing local config.json, which remains excluded from Git.
 
