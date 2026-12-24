@@ -26,6 +26,7 @@ class DetectorApp:
         self.history = EventHistory(APP_DIR / "event_history.json")
         self._active_session_id: str | None = None
         self._active_log_path: str | None = None
+        self._active_log_token: str | None = None
         self._last_recorded_phase: str | None = None
         self.log_monitor = RobloxLogMonitor(self.config["log_folders"], self._post)
         self.pixel_monitor = PixelMonitor(self.config, self._post)
@@ -164,7 +165,7 @@ class DetectorApp:
                     self.log_status.set(value.message)
                     self.log_path.set(value.path or "No log selected")
                     if value.message.startswith("Connected;"):
-                        self._start_log_session(value.path)
+                        self._start_log_session(value.path, value.session_id)
                     elif value.message == "No Roblox log found":
                         self._end_log_session("Roblox disconnected")
         except queue.Empty:
@@ -204,15 +205,16 @@ class DetectorApp:
         except OSError as exc:
             messagebox.showerror("Could not clear history", str(exc), parent=self.root)
 
-    def _start_log_session(self, path):
+    def _start_log_session(self, path, session_token=None):
         normalized = str(path or "")
-        if self._active_session_id and normalized == self._active_log_path:
+        if self._active_session_id and normalized == self._active_log_path and session_token == self._active_log_token:
             return
         if self._active_session_id:
             self._end_log_session("Roblox log session changed")
         import uuid
-        self._active_session_id = uuid.uuid4().hex
+        self._active_session_id = session_token or uuid.uuid4().hex
         self._active_log_path = normalized
+        self._active_log_token = session_token
         self._record_event("Connection", "Roblox connected", normalized or "Active log detected")
 
     def _end_log_session(self, reason):
@@ -221,6 +223,7 @@ class DetectorApp:
         self._record_event("Connection", reason, self._active_log_path or "")
         self._active_session_id = None
         self._active_log_path = None
+        self._active_log_token = None
 
     def toggle_detection(self):
         if self._running:
