@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 import os
 import threading
@@ -69,6 +69,10 @@ class RobloxLogMonitor:
                 continue
         return max(found, key=lambda item: item[0])[1] if found else None
 
+    def _emit_status(self) -> None:
+        # Queue a snapshot: the monitor mutates its live status object frequently.
+        self.callback("status", replace(self.status))
+
     def _switch_file(self, path: Path) -> None:
         self._path = path
         self.status.session_id = uuid.uuid4().hex
@@ -83,7 +87,7 @@ class RobloxLogMonitor:
             self._identity = (stat.st_dev, stat.st_ino)
             self.status.path = str(path)
             self.status.message = "Connected; reading active session log"
-            self.callback("status", self.status)
+            self._emit_status()
         except OSError:
             self._identity = None
 
@@ -104,7 +108,7 @@ class RobloxLogMonitor:
                 return
             self.status.last_activity = time.time()
             self.status.message = "Receiving Roblox log output"
-            self.callback("status", self.status)
+            self._emit_status()
             combined = self._partial + chunk
             lines = combined.splitlines(keepends=True)
             self._partial = ""
@@ -122,7 +126,7 @@ class RobloxLogMonitor:
                     self.callback("music", match)
         except (OSError, ValueError):
             self.status.message = "Log temporarily unavailable"
-            self.callback("status", self.status)
+            self._emit_status()
 
     def _run(self) -> None:
         while not self._stop.is_set():
@@ -133,7 +137,7 @@ class RobloxLogMonitor:
                     self.status.message = "No Roblox log found"
                     self.status.current_level = None
                     self.callback("level", None)
-                    self.callback("status", self.status)
+                    self._emit_status()
                     self._path = None
                 else:
                     self._switch_file(active)
