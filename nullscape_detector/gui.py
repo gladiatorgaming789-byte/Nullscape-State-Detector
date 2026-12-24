@@ -102,11 +102,16 @@ class DetectorApp:
                     self.pixel_match.set(value.error or ("Color matched" if value.within_tolerance else "No unique color match"))
                 elif kind == "music":
                     self.engine.update_music(value)
-                    self.music_value.set(self.engine.state.music)
-                    self.log_match.set(f"Last match: {value.identifier} ({value.label})")
+                    self.music_value.set("IN FINAL STAND")
+                    self.log_match.set(f"Detected: {value.identifier} ({value.label})")
                 elif kind == "level":
+                    previous_level = self.engine.state.level
                     self.engine.update_level(value)
                     self.level_value.set(self.engine.state.level)
+                    if value is not None and previous_level != "No level detected" and previous_level != self.engine.state.level:
+                        self.music_value.set("Not in Final Stand")
+                    elif value is None:
+                        self.music_value.set("No Final Stand detected")
                 elif kind == "status":
                     self.log_status.set(value.message)
                     self.log_path.set(value.path or "No log selected")
@@ -157,31 +162,107 @@ class DetectorApp:
         overlay = tk.Toplevel(self.root)
         overlay.overrideredirect(True)
         overlay.attributes("-topmost", True)
-        overlay.attributes("-alpha", 0.22)
+        # Keep the full-screen picker almost transparent so the magnified preview
+        # can sample the underlying game without a strongly tinted overlay.
+        overlay.attributes("-alpha", 0.01)
         overlay.configure(bg="#1769aa", cursor="cross")
-        overlay.geometry(f"{self.root.winfo_screenwidth()}x{self.root.winfo_screenheight()}+0+0")
-        ttk.Label(overlay, text="Click the pixel to sample   •   Esc to cancel",
-                  font=("Segoe UI", 16, "bold")).place(relx=0.5, rely=0.04, anchor="n")
+        screen_w = self.root.winfo_screenwidth()
+        screen_h = self.root.winfo_screenheight()
+        overlay.geometry(f"{screen_w}x{screen_h}+0+0")
+
+        hint = tk.Label(
+            overlay,
+            text="Move to inspect the magnifier  •  Click to sample  •  Esc to cancel",
+            bg="#102a43", fg="white", font=("Segoe UI", 13, "bold"), padx=12, pady=7
+        )
+        hint.place(relx=0.5, y=18, anchor="n")
+
+        magnifier = tk.Toplevel(self.root)
+        magnifier.overrideredirect(True)
+        magnifier.attributes("-topmost", True)
+        magnifier.configure(bg="#102a43")
+        zoom = 11
+        radius = 8
+        cell = 13
+        canvas_size = (radius * 2 + 1) * cell
+        canvas = tk.Canvas(magnifier, width=canvas_size, height=canvas_size,
+                           bg="#202020", highlightthickness=2, highlightbackground="white")
+        canvas.pack(padx=7, pady=(7, 3))
+        rgb_label = tk.Label(magnifier, text="RGB: —   •   Zoom: 11×",
+                             bg="#102a43", fg="white", font=("Consolas", 10, "bold"))
+        rgb_label.pack(padx=7, pady=(0, 7))
+        latest = {"x": None, "y": None, "rgb": None}
+        sampling = {"busy": False}
+
         def cancel(_event=None):
-            overlay.destroy()
-        def capture(event):
+            if magnifier.winfo_exists():
+                magnifier.destroy()
+            if overlay.winfo_exists():
+                overlay.destroy()
+
+        def update_magnifier(event=None):
+            if sampling["busy"] or not overlay.winfo_exists():
+                return
             x, y = overlay.winfo_pointerx(), overlay.winfo_pointery()
+            left, top = max(0, x - radius), max(0, y - radius)
+            width = min(radius * 2 + 1, screen_w - left)
+            height = min(radius * 2 + 1, screen_h - top)
+            try:
+                import mss
+                with mss.mss() as screen:
+                    shot = screen.grab({"left": left, "top": top, "width": width, "height": height})
+                pixels = shot
+                canvas.delete("all")
+                canvas.configure(width=width * cell, height=height * cell)
+                for py in range(height):
+                    for px in range(width):
+                        r, g, b = pixels.pixel(px, py)[:3]
+                        x0, y0 = px * cell, py * cell
+                        canvas.create_rectangle(x0, y0, x0 + cell, y0 + cell,
+                                                 fill=f"#{r:02x}{g:02x}{b:02x}", outline="#555555")
+                cx, cy = (x - left) * cell, (y - top) * cell
+                canvas.create_rectangle(cx, cy, cx + cell, cy + cell,
+                                        outline="#ff3030", width=3)
+                center = pixels.pixel(x - left, y - top)
+                latest.update(x=x, y=y, rgb=tuple(center[:3]))
+                rgb_label.configure(text=f"RGB: {center[0]}, {center[1]}, {center[2]}   •   Zoom: 11×")
+                win_w = canvas.winfo_reqwidth() + 14
+                win_h = canvas.winfo_reqheight() + 43
+                mx = min(max(8, x + 24), max(8, screen_w - win_w - 8))
+                my = min(max(8, y + 24), max(8, screen_h - win_h - 8))
+                magnifier.geometry(f"+{mx}+{my}")
+            except Exception as exc:
+                rgb_label.configure(text=f"Magnifier unavailable: {exc}")
+
+        def capture(event=None):
+            if latest["rgb"] is None:
+                update_magnifier()
+            if latest["rgb"] is None:
+                return
+            sampling["busy"] = True
+            x, y, rgb = latest["x"], latest["y"], latest["rgb"]
+            magnifier.destroy()
             overlay.withdraw()
-            def sample():
+            def finish():
                 try:
+                    # Re-sample the exact selected pixel after the overlay is hidden.
                     import mss
                     with mss.mss() as screen:
-                        rgb = tuple(screen.grab({"left": x, "top": y, "width": 1, "height": 1}).pixel(0, 0)[:3])
-                    callback(x, y, rgb)
+                        rgb_actual = tuple(screen.grab({"left": x, "top": y, "width": 1, "height": 1}).pixel(0, 0)[:3])
+                    callback(x, y, rgb_actual or rgb)
                 except Exception as exc:
                     messagebox.showerror("Pixel capture failed", str(exc), parent=parent)
                 finally:
                     if overlay.winfo_exists():
                         overlay.destroy()
-            self.root.after(180, sample)
+            self.root.after(100, finish)
+
+        overlay.bind("<Motion>", update_magnifier)
         overlay.bind("<Button-1>", capture)
         overlay.bind("<Escape>", cancel)
+        magnifier.bind("<Escape>", cancel)
         overlay.focus_force()
+        self.root.after(80, update_magnifier)
 
     def _apply_calibration(self, phase, x, y, rgb, coord, color):
         self.config["pixel"]["x"], self.config["pixel"]["y"] = x, y
