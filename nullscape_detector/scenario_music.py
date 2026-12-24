@@ -66,6 +66,11 @@ class WindowsMciPlayer:
             raise MusicPlaybackError("The audio file path contains an unsupported quotation mark.")
         device_type = "mpegvideo" if suffix == ".mp3" else "waveaudio"
         with self._lock:
+            if self._opened:
+                try:
+                    self._send(f"stop {self._alias}")
+                except MusicPlaybackError:
+                    pass
             self._close_locked()
             self._send(f'open "{resolved}" type {device_type} alias {self._alias}')
             self._opened = True
@@ -108,6 +113,11 @@ class ScenarioMusicManager:
 
     def set_rules(self, rules: list[dict]) -> None:
         with self._lock:
+            try:
+                self.player.stop()
+            except Exception as exc:
+                self._notify(f"Could not stop previous scenario track: {exc}")
+            self._playing_rule_id = None
             self.rules = [dict(rule) for rule in rules]
             self._matched_rule_id = None
             self._last_signature = None
