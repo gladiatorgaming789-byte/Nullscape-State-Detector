@@ -236,6 +236,7 @@ class ScenarioMusicManager:
         self.history: list[dict] = []
         self._last_conflict_ids: tuple[str, ...] = ()
         self._manual_stop_signature = None
+        self._saved_positions_ms: dict[str, int] = {}
 
     @property
     def playing_rule_id(self):
@@ -367,10 +368,26 @@ class ScenarioMusicManager:
             if next_id == self._matched_rule_id:
                 return
             previous = next((r for r in self.rules if str(r.get("id")) == self._matched_rule_id), None)
+            # Save the outgoing track position before replacing the single MCI stream.
+            if self._playing_rule_id:
+                position_reader = getattr(self.player, "position_ms", None)
+                if callable(position_reader):
+                    try:
+                        position = position_reader()
+                        if isinstance(position, int) and not isinstance(position, bool) and position > 0:
+                            self._saved_positions_ms[self._playing_rule_id] = position
+                            if len(self._saved_positions_ms) > 50:
+                                self._saved_positions_ms.pop(next(iter(self._saved_positions_ms)), None)
+                    except Exception:
+                        pass
             self._matched_rule_id = next_id
             if match is not None:
                 try:
                     self.player.play(str(match["audio_path"]), loop=bool(match.get("loop", True)))
+                    resume_position = self._saved_positions_ms.pop(next_id, None)
+                    seeker = getattr(self.player, "seek", None)
+                    if resume_position is not None and resume_position > 0 and callable(seeker):
+                        seeker(resume_position)
                 except Exception as exc:
                     self._playing_rule_id = None
                     self._record("error", str(exc), next_id)
