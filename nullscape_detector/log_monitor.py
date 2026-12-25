@@ -91,7 +91,7 @@ class RobloxLogMonitor:
     def _emit_status(self) -> None:
         self.callback("status", replace(self.status))
 
-    def _switch_file(self, path: Path) -> None:
+    def _switch_file(self, path: Path, skip_existing: bool = True) -> None:
         self._path = path
         self.status.session_id = uuid.uuid4().hex
         self._offset = 0
@@ -118,9 +118,9 @@ class RobloxLogMonitor:
         try:
             stat = path.stat()
             self._identity = (stat.st_dev, stat.st_ino)
-            # Ignore existing contents: they may describe earlier rounds or
-            # encounters and must not be replayed as live detections.
-            self._offset = stat.st_size
+            # A newly discovered log skips old content. A truncated/replaced
+            # active file is a fresh session, so consume its new contents.
+            self._offset = stat.st_size if skip_existing else 0
             self.status.path = str(path)
             self.status.message = "Connected; waiting for new log output"
             self.callback("diagnostic", {"timestamp": time.time(), "category": "Connection", "message": "Attached to active log; existing contents skipped", "line": str(path)})
@@ -138,7 +138,7 @@ class RobloxLogMonitor:
             stat = path.stat()
             identity = (stat.st_dev, stat.st_ino)
             if identity != self._identity or stat.st_size < self._offset:
-                self._switch_file(path)
+                self._switch_file(path, skip_existing=False)
             with path.open("r", encoding="utf-8", errors="replace", newline=None) as handle:
                 handle.seek(self._offset)
                 chunk = handle.read()
@@ -243,6 +243,12 @@ class RobloxLogMonitor:
                         self.status.message = "No Roblox log found"
                         self.status.current_level = None
                         self.status.current_difficulty = None
+                        self.status.last_match = None
+                        self.status.last_match_time = None
+                        self.status.lines_processed = 0
+                        self.status.pending_lines = 0
+                        self.status.last_line = None
+                        self._last_music_key = None
                         self.status.last_activity = None
                         self.status.celestial_fight = False
                         self._celestial_tracker.reset()
