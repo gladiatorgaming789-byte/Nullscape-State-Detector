@@ -50,7 +50,7 @@ class ScenarioEngineTests(unittest.TestCase):
         self.assertIsNone(snapshot.level)
         self.assertIsNone(snapshot.phase)
         self.assertIsNone(snapshot.celestial_encounter)
-        self.assertFalse(snapshot.celestial_fight)
+        self.assertTrue(snapshot.celestial_fight, "fight state is independent of missing phase/level metadata")
 
         disconnected, changed = self.evaluate(connected=False, celestial_fight=True)
         self.assertEqual(disconnected.headline, "Disconnected")
