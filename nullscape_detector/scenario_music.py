@@ -6,6 +6,7 @@ from pathlib import Path
 import threading
 import time
 import uuid
+import logging
 from typing import Callable, Protocol
 
 from .config import PHASES
@@ -41,7 +42,7 @@ class WindowsMciPlayer:
         self._closed = False
 
     def _new_stream(self, key):
-        return {"alias": "nullscape_" + key + "_" + uuid.uuid4().hex[:8],
+        return {"alias": "ns" + uuid.uuid4().hex[:12],
                 "opened": False, "paused": False, "token": 0, "path": None, "volume": 0}
 
     @staticmethod
@@ -59,7 +60,7 @@ class WindowsMciPlayer:
         if error:
             buffer = ctypes.create_unicode_buffer(512)
             detail = buffer.value if self._winmm.mciGetErrorStringW(error, buffer, len(buffer)) else ""
-            raise MusicPlaybackError(detail or f"MCI error {error}")
+            raise MusicPlaybackError(f"{detail or 'MCI error'} (code {error}; command: {command})")
         return result_buffer.value if result_buffer is not None else ""
 
     def _close_stream_locked(self, stream):
@@ -86,16 +87,29 @@ class WindowsMciPlayer:
         resolved = str(candidate.resolve())
         if '"' in resolved:
             raise MusicPlaybackError("The audio file path contains an unsupported quotation mark.")
-        device_type = "mpegvideo" if suffix == ".mp3" else "waveaudio"
         self._close_stream_locked(stream)
         alias = stream["alias"]
-        self._send(f'open "{resolved}" type {device_type} alias {alias}')
+        # Let Windows select the registered device first; some installations
+        # cannot initialize the explicitly requested MPEG device.
+        errors = []
+        for device in (None, "mpegvideo" if suffix == ".mp3" else "waveaudio"):
+            try:
+                kind = f" type {device}" if device else ""
+                self._send(f'open "{resolved}"{kind} alias {alias}')
+                break
+            except MusicPlaybackError as exc:
+                errors.append(str(exc))
+        else:
+            raise MusicPlaybackError("Could not open audio file. " + " | ".join(errors))
         stream.update(opened=True, paused=False, path=resolved, volume=initial_volume)
         try:
             self._send(f"setaudio {alias} volume to {initial_volume}")
             self._send(f"play {alias}" + (" repeat" if loop else ""))
         except Exception:
-            self._close_stream_locked(stream)
+            try:
+                self._close_stream_locked(stream)
+            except MusicPlaybackError:
+                logging.exception("Failed to close audio stream after initialization error")
             raise
 
     def _fade(self, stream, start, target, close_when_done=False):
