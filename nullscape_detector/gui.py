@@ -14,6 +14,7 @@ from .config import APP_DIR, CONFIG_PATH, LOBBY_PHASE, PHASES, load_config, save
 from .event_history import EventHistory
 from .gameplay_sessions import GameplaySessionStore
 from .log_monitor import RobloxLogMonitor
+from .log_parser import parse_level_value
 from .log_replay import replay_log_file
 from .pixel_detector import PixelMonitor, PixelReading
 from .state_engine import StateEngine
@@ -855,11 +856,7 @@ class DetectorApp:
         if phase not in PHASES and phase != LOBBY_PHASE:
             phase = LOBBY_PHASE
         difficulty = getattr(self, "_current_difficulty", None)
-        level_text = self.engine.state.level
-        try:
-            current_level = int(level_text.removeprefix("Level "))
-        except (TypeError, ValueError):
-            current_level = None
+        current_level = parse_level_value(self.engine.state.level)
         snapshot, changed_fields = self.scenario_engine.evaluate(
             connected=self._active_session_id is not None,
             phase=phase,
