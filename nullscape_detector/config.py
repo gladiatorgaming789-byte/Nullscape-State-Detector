@@ -86,7 +86,7 @@ def validate_config(raw: Any) -> dict[str, Any]:
                 difficulty = ""
             difficulty = difficulty.strip()[:80]
             phase = item.get("phase", "any")
-            if phase != "any" and phase not in PHASES:
+            if phase != "any" and phase not in (LOBBY_PHASE,) + PHASES:
                 phase = "any"
             min_level = item.get("min_level")
             max_level = item.get("max_level")
@@ -119,7 +119,7 @@ def validate_config(raw: Any) -> dict[str, Any]:
             if not isinstance(excluded_difficulty, str):
                 excluded_difficulty = ""
             excluded_phase = raw_exclusions.get("phase", "any")
-            if excluded_phase != "any" and excluded_phase not in PHASES:
+            if excluded_phase != "any" and excluded_phase not in (LOBBY_PHASE,) + PHASES:
                 excluded_phase = "any"
             excluded_encounter = raw_exclusions.get("celestial_encounter")
             if type(excluded_encounter) is not int or excluded_encounter not in range(1, 6):
