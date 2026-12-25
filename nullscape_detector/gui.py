@@ -25,8 +25,8 @@ class DetectorApp:
     def __init__(self):
         self.root = tk.Tk()
         self.root.title("Nullscape State Detector")
-        self.root.geometry("1040x640")
-        self.root.minsize(780, 520)
+        self.root.geometry("1120x760")
+        self.root.minsize(860, 640)
         self.config = load_config()
         self.events: queue.Queue = queue.Queue()
         self.debug_entries = deque(maxlen=1500)
@@ -176,7 +176,7 @@ class DetectorApp:
         filter_box.bind("<<ComboboxSelected>>", lambda _event: self._render_event_history())
         ttk.Button(history_controls, text="Clear history", command=self.clear_event_history).pack(side="right")
         self.history_count = tk.StringVar(value="0 events")
-        ttk.Label(history_controls, textvariable=self.history_count, foreground="#555").pack(side="right", padx=10)
+        ttk.Label(history_controls, textvariable=self.history_count, style="Muted.TLabel").pack(side="right", padx=10)
         columns = ("time", "event", "details", "session")
         self.history_tree = ttk.Treeview(history_frame, columns=columns, show="headings", height=8)
         self.history_tree.heading("time", text="TIME")
@@ -1432,7 +1432,7 @@ class DetectorApp:
                 vlc_path_var.set(selected)
         ttk.Button(vlc_row, text="Browse…", command=browse_vlc).pack(side="left", padx=(6, 0))
         ttk.Label(window, text="VLC opens minimized. External playback bypasses app volume, pause/resume, and crossfades.",
-                  foreground="#555", wraplength=610).pack(anchor="w", padx=14, pady=(5, 0))
+                  style="Muted.TLabel", wraplength=610).pack(anchor="w", padx=14, pady=(5, 0))
 
         ttk.Label(window, text="Per-phase RGB tolerance (0–100)", font=("Segoe UI", 11, "bold")).pack(anchor="w", padx=14, pady=(14, 4))
         tolerance_vars = {}
