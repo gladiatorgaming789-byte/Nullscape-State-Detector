@@ -1185,11 +1185,7 @@ class DetectorApp:
             if self.scenario_music is None:
                 messagebox.showinfo("Test music rule", "Rule testing is available when the music engine is initialized.", parent=window)
                 return
-            level_text = self.engine.state.level
-            try:
-                current_level = int(level_text.removeprefix("Level "))
-            except (TypeError, ValueError):
-                current_level = None
+            current_level = parse_level_value(self.engine.state.level)
             details = self.scenario_music.explain(
                 self._active_session_id is not None, self.engine.state.in_final_stand,
                 getattr(self, "_current_difficulty", None),
