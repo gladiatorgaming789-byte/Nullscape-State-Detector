@@ -8,7 +8,7 @@ A Windows desktop utility that combines three independent signals from Nullscape
 - **Difficulty detector:** extracts the difficulty from BloxstrapRPC `data.details`, such as `"Nullscape - Casual Multiplayer"`.
 - **Celestial encounter tracker:** recognizes distinctive dialogue markers for Encounters 1–5, then separately detects the fight start and the opening line of the post-fight dialogue.
 
-The three signals are displayed separately. Music detection does not overwrite the pixel phase, and the level is read from rich presence rather than inferred from either of the other signals.
+The input signals remain independently visible, while the **Current scenario** strip combines the latest valid phase, level, difficulty, Final Stand, and Celestial state into one readable context. Missing values stay unknown rather than being guessed. Scenario transitions are recorded only when a meaningful field changes; repeated identical telemetry does not generate duplicate transitions.
 
 ## Requirements
 
@@ -109,9 +109,15 @@ Audio files are selected from your computer; the app does not download or bundle
 
 The **Gameplay sessions** window stores session summaries separately in `gameplay_sessions.json`. A gameplay session is created only after the app has observed both a valid BloxstrapRPC level and a recognized Nullscape difficulty while connected to a Roblox log. A Roblox log connection by itself is not treated as proof that gameplay has started.
 
-Each session tracks its starting and ending observed level, difficulty changes, level progression, phase detection counts and time spent in each detected phase, Final Stand entries, and a compact event history. The session browser supports text search across dates, levels, difficulties, and recorded events. Session data is written atomically and capped at 500 records. If the app closes unexpectedly, a saved active record is recovered as **unconfirmed** rather than silently discarded.
+Each session tracks its starting and ending observed level, difficulty changes, the minimum and maximum observed level, level progression, phase detection counts and time spent in each detected phase, Final Stand entries, Celestial encounter progression, Celestial fight counts and observed fight duration, and a compact event history. The session browser displays the observed level range and Celestial statistics alongside the histories. Fight timing begins and ends on recognized dialogue markers; if the log disconnects, the level changes, or the app closes before an end marker, the timer is stopped as **unconfirmed** rather than presenting the incomplete interval as a confirmed fight duration. The session browser supports text search across dates, levels, difficulties, and recorded events. Session data is written atomically and capped at 500 records. If the app closes unexpectedly, a saved active record is recovered as **unconfirmed** rather than silently discarded.
 
 A temporary log disconnect can be joined to the existing session when fresh level and difficulty values both match the previous context within the 120-second reconnect window. The app waits for both fresh values before deciding whether to resume or split a session. A changed context or a longer interruption starts a separate record. This is a best-effort heuristic: the current RPC format does not provide a documented, reliable gameplay-session end signal, so disconnects, log rotation, and application shutdown are explicitly marked as **unconfirmed**. Phase duration totals include only periods for which the pixel detector successfully identified a phase; time while the phase is unknown is not assigned to a category.
+
+### Combined scenario detection
+
+The scenario engine combines the independent inputs without making assumptions about missing data. Its current scenario headline prioritizes **Celestial Fight**, then **Final Stand**, then the detected gameplay phase, with level and difficulty shown as supporting context. A scenario transition is emitted only when connection, phase, level, difficulty, Final Stand, encounter, or fight state actually changes. Identical repeated log and pixel observations do not create extra scenario events. When the log disconnects, the combined scenario becomes **Disconnected**.
+
+Celestial encounters are accepted only in their expected order (1 through 5); repeated markers and out-of-order dialogue do not move the tracker backwards. Fight start and end are tracked separately from encounter progression. Gameplay-session records preserve the encounter history and count each fight once. Fight duration is the observed interval between the recognized start and end markers; if telemetry is lost before an end marker, the interval is retained as unconfirmed observed time.
 
 ## Tests
 
@@ -119,7 +125,7 @@ A temporary log disconnect can be joined to the existing session when fresh leve
 py -m unittest discover -s tests -v
 ```
 
-Tests cover the actual timestamp/thread-prefixed Roblox log line, exact category matching, both music identifiers, BloxstrapRPC level extraction and invalid payload handling, RGB matching, configuration validation, event-history persistence and bounds, clearing/corrupt-history handling, immutable log-session status snapshots, difficulty extraction, quiet-log health reporting, gameplay-session lifecycle, reconnect, phase-duration, persistence, and crash-recovery behavior, and scenario-music rule matching, transitions, looping preferences, and configuration validation. They do not require Roblox or a display capture session.
+Tests cover the actual timestamp/thread-prefixed Roblox log line, exact category matching, both music identifiers, BloxstrapRPC level extraction and invalid payload handling, RGB matching, configuration validation, event-history persistence and bounds, clearing/corrupt-history handling, immutable log-session status snapshots, difficulty extraction, quiet-log health reporting, gameplay-session lifecycle, reconnect, phase-duration, level ranges, Celestial encounter and fight tracking, combined scenario priorities and transitions, scenario-music rule matching, looping preferences, and configuration validation. They do not require Roblox or a display capture session.
 
 ## Troubleshooting
 
