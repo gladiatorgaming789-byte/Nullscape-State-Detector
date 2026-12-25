@@ -92,6 +92,43 @@ class RobloxLogMonitor:
     def _emit_status(self) -> None:
         self.callback("status", replace(self.status))
 
+    def _restore_context(self, path: Path, end: int) -> int:
+        """Read a snapshot for context only; never replay historical music or UI events."""
+        tracker = CelestialEncounterTracker()
+        level = difficulty = None
+        offset = 0
+        with path.open("rb") as handle:
+            while not self._stop.is_set() and handle.tell() < end:
+                remaining = end - handle.tell()
+                raw = handle.readline(remaining)
+                if not raw or not raw.endswith(b"\n"):
+                    break
+                offset = handle.tell()
+                line = raw.decode("utf-8", errors="replace")
+                found_level = parse_bloxstrap_level(line)
+                found_difficulty = parse_bloxstrap_difficulty(line)
+                if found_level is not None:
+                    level = found_level
+                if found_difficulty is not None:
+                    difficulty = found_difficulty
+                tracker.process(line)
+        self._celestial_tracker = tracker
+        self.status.current_level = level
+        self.status.current_difficulty = difficulty
+        self.status.celestial_fight = tracker.fight_state == "started"
+        if level is not None:
+            self.callback("level", level)
+        if difficulty is not None:
+            self.callback("difficulty", difficulty)
+        if tracker.encounter:
+            self.callback("celestial_stage", {
+                "kind": "encounter", "encounter": tracker.encounter,
+                "label": f"Encounter {tracker.encounter}",
+            })
+        if self.status.celestial_fight:
+            self.callback("celestial_fight", True)
+        return offset
+
     def _switch_file(self, path: Path, skip_existing: bool = True) -> None:
         self._path = path
         self.status.session_id = uuid.uuid4().hex
@@ -119,12 +156,12 @@ class RobloxLogMonitor:
         try:
             stat = path.stat()
             self._identity = (stat.st_dev, stat.st_ino)
-            # A newly discovered log skips old content. A truncated/replaced
-            # active file is a fresh session, so consume its new contents.
-            self._offset = stat.st_size if skip_existing else 0
+            # Restore context without replaying historical music. Leave any
+            # incomplete final line for the normal live reader.
+            self._offset = self._restore_context(path, stat.st_size) if skip_existing else 0
             self.status.path = str(path)
             self.status.message = "Connected; waiting for new log output"
-            message = "Attached to active log; existing contents skipped" if skip_existing else "Active log replaced or truncated; reading fresh session contents"
+            message = "Attached to active log; restored latest context without replaying music" if skip_existing else "Active log replaced or truncated; reading fresh session contents"
             self.callback("diagnostic", {"timestamp": time.time(), "category": "Connection", "message": message, "line": str(path)})
             self._emit_status()
         except OSError:
