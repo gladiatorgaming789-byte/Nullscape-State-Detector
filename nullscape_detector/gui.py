@@ -10,7 +10,7 @@ from tkinter import filedialog, messagebox, simpledialog, ttk
 import os
 import uuid
 
-from .config import APP_DIR, CONFIG_PATH, PHASES, load_config, save_config
+from .config import APP_DIR, CONFIG_PATH, LOBBY_PHASE, PHASES, load_config, save_config
 from .event_history import EventHistory
 from .gameplay_sessions import GameplaySessionStore
 from .log_monitor import RobloxLogMonitor
@@ -81,7 +81,7 @@ class DetectorApp:
         ttk.Label(header, text="Nullscape State Detector", font=("Segoe UI", 19, "bold")).pack(side="left")
         self.theme_button = ttk.Button(header, text="Enable dark mode", command=self.toggle_theme)
         self.theme_button.pack(side="right")
-        ttk.Label(outer, text="Pixel phase detection + independent Roblox music-log detection",
+        ttk.Label(outer, text="Lobby is assumed until a gameplay phase is detected · Pixel phase + Roblox log detection",
                   style="Subtitle.TLabel").pack(anchor="w", pady=(2, 10))
 
         self.pages = ttk.Notebook(outer)
@@ -100,13 +100,13 @@ class DetectorApp:
         for column in range(3):
             top.columnconfigure(column, weight=1, uniform="status")
         self._status_card_count = 0
-        self.phase_value = self._status_card(top, "GAMEPLAY PHASE", "Waiting for pixel signal")
+        self.phase_value = self._status_card(top, "GAMEPLAY PHASE", LOBBY_PHASE)
         self.music_value = self._status_card(top, "FINAL STAND MUSIC", "No identifier detected")
         self.level_value = self._status_card(top, "ROBLOX LEVEL", "No level detected")
         self.difficulty_value = self._status_card(top, "DIFFICULTY", "Not detected")
         self.celestial_encounter_value = self._status_card(top, "CELESTIAL ENCOUNTER", "Not detected")
         self.celestial_value = self._status_card(top, "CELESTIAL FIGHT", "Not detected")
-        self.scenario_value = tk.StringVar(value="Disconnected · waiting for detection")
+        self.scenario_value = tk.StringVar(value="Lobby · waiting for gameplay detection")
         scenario_strip = ttk.Frame(self.dashboard_page)
         scenario_strip.pack(fill="x", pady=(0, 8))
         ttk.Label(scenario_strip, text="ROBLOX:", font=("Segoe UI", 9, "bold")).pack(side="left")
@@ -340,12 +340,16 @@ class DetectorApp:
                     self._last_pixel = value
                     self.engine.update_pixel(value)
                     self.phase_value.set(self.engine.state.phase)
-                    if value.phase:
+                    if value.phase in PHASES:
                         self.sessions.on_phase(value.phase)
-                    if value.phase and value.phase != self._last_recorded_phase:
-                        old_phase = self._last_recorded_phase or "Initial detection"
-                        self._record_event("Phase", "Phase changed", f"{old_phase} → {value.phase}")
-                        self._last_recorded_phase = value.phase
+                        if value.phase != self._last_recorded_phase:
+                            old_phase = self._last_recorded_phase or "Lobby / initial detection"
+                            event_name = "Gameplay phase detected" if self._last_recorded_phase is None else "Phase changed"
+                            self._record_event("Phase", event_name, f"{old_phase} → {value.phase}")
+                            self._last_recorded_phase = value.phase
+                    elif self._last_recorded_phase is not None:
+                        self._record_event("Phase", "Returned to Lobby", f"{self._last_recorded_phase} → Lobby")
+                        self._last_recorded_phase = None
                     if value.rgb:
                         self.pixel_rgb.set(f"RGB: {value.rgb[0]}, {value.rgb[1]}, {value.rgb[2]}")
                     else:
@@ -841,8 +845,8 @@ class DetectorApp:
 
     def _update_scenario_music(self):
         phase = self.engine.state.phase
-        if phase not in PHASES:
-            phase = None
+        if phase not in PHASES and phase != LOBBY_PHASE:
+            phase = LOBBY_PHASE
         difficulty = getattr(self, "_current_difficulty", None)
         level_text = self.engine.state.level
         try:
@@ -927,6 +931,8 @@ class DetectorApp:
                 conditions.append(f"Difficulty: {difficulty}")
             if rule.get("phase", "any") != "any":
                 conditions.append(f"Phase: {rule['phase']}")
+            elif rule.get("include_lobby", False):
+                conditions.append("Lobby included")
             minimum, maximum = rule.get("min_level"), rule.get("max_level")
             if minimum is not None or maximum is not None:
                 if minimum is not None and maximum is not None:
@@ -987,6 +993,7 @@ class DetectorApp:
             }.get(rule.get("final_stand", "any"), "Any"))
             difficulty_var = tk.StringVar(value=rule.get("difficulty", ""))
             phase_var = tk.StringVar(value=rule.get("phase", "any"))
+            include_lobby_var = tk.BooleanVar(value=rule.get("include_lobby", False))
             min_level_var = tk.StringVar(value="" if rule.get("min_level") is None else str(rule["min_level"]))
             max_level_var = tk.StringVar(value="" if rule.get("max_level") is None else str(rule["max_level"]))
             encounter_var = tk.StringVar(value=str(rule.get("celestial_encounter") or "Any"))
@@ -1025,32 +1032,34 @@ class DetectorApp:
             ttk.Entry(body, textvariable=difficulty_var).grid(row=3, column=1, sticky="ew", pady=5)
             ttk.Label(body, text="Gameplay phase").grid(row=4, column=0, sticky="w", pady=5)
             ttk.Combobox(body, textvariable=phase_var, state="readonly",
-                         values=("any",) + PHASES).grid(row=4, column=1, sticky="ew", pady=5)
-            ttk.Label(body, text="Minimum level (blank = any)").grid(row=5, column=0, sticky="w", pady=5)
-            ttk.Entry(body, textvariable=min_level_var).grid(row=5, column=1, sticky="ew", pady=5)
-            ttk.Label(body, text="Maximum level (blank = any)").grid(row=6, column=0, sticky="w", pady=5)
-            ttk.Entry(body, textvariable=max_level_var).grid(row=6, column=1, sticky="ew", pady=5)
-            ttk.Checkbutton(body, text="Enabled", variable=enabled_var).grid(row=7, column=1, sticky="w", pady=5)
+                         values=("any", LOBBY_PHASE) + PHASES).grid(row=4, column=1, sticky="ew", pady=5)
+            ttk.Checkbutton(body, text="Include Lobby when phase is Any",
+                            variable=include_lobby_var).grid(row=5, column=1, sticky="w", pady=3)
+            ttk.Label(body, text="Minimum level (blank = any)").grid(row=6, column=0, sticky="w", pady=5)
+            ttk.Entry(body, textvariable=min_level_var).grid(row=6, column=1, sticky="ew", pady=5)
+            ttk.Label(body, text="Maximum level (blank = any)").grid(row=7, column=0, sticky="w", pady=5)
+            ttk.Entry(body, textvariable=max_level_var).grid(row=7, column=1, sticky="ew", pady=5)
+            ttk.Checkbutton(body, text="Enabled", variable=enabled_var).grid(row=8, column=1, sticky="w", pady=5)
             ttk.Checkbutton(body, text="Loop this track while the scenario matches",
-                            variable=loop_var).grid(row=8, column=1, sticky="w", pady=5)
+                            variable=loop_var).grid(row=9, column=1, sticky="w", pady=5)
             ttk.Checkbutton(body, text="Stop this track when the scenario no longer matches",
-                            variable=stop_var).grid(row=9, column=1, sticky="w", pady=5)
-            ttk.Label(body, text="Celestial encounter").grid(row=11, column=0, sticky="w", pady=5)
+                            variable=stop_var).grid(row=10, column=1, sticky="w", pady=5)
+            ttk.Label(body, text="Celestial encounter").grid(row=12, column=0, sticky="w", pady=5)
             ttk.Combobox(body, textvariable=encounter_var, state="readonly",
-                         values=("Any", "1", "2", "3", "4", "5")).grid(row=11, column=1, sticky="ew", pady=5)
-            ttk.Label(body, text="Celestial fight").grid(row=12, column=0, sticky="w", pady=5)
+                         values=("Any", "1", "2", "3", "4", "5")).grid(row=12, column=1, sticky="ew", pady=5)
+            ttk.Label(body, text="Celestial fight").grid(row=13, column=0, sticky="w", pady=5)
             ttk.Combobox(body, textvariable=fight_var, state="readonly",
-                         values=("Any", "In fight", "Not in fight")).grid(row=12, column=1, sticky="ew", pady=5)
-            ttk.Label(body, text="Priority (-1000 to 1000)").grid(row=13, column=0, sticky="w", pady=5)
-            ttk.Entry(body, textvariable=priority_var).grid(row=13, column=1, sticky="ew", pady=5)
-            ttk.Label(body, text="Condition logic").grid(row=14, column=0, sticky="w", pady=5)
+                         values=("Any", "In fight", "Not in fight")).grid(row=13, column=1, sticky="ew", pady=5)
+            ttk.Label(body, text="Priority (-1000 to 1000)").grid(row=14, column=0, sticky="w", pady=5)
+            ttk.Entry(body, textvariable=priority_var).grid(row=14, column=1, sticky="ew", pady=5)
+            ttk.Label(body, text="Condition logic").grid(row=15, column=0, sticky="w", pady=5)
             ttk.Combobox(body, textvariable=match_mode_var, state="readonly",
-                         values=("ALL", "ANY")).grid(row=14, column=1, sticky="ew", pady=5)
-            ttk.Label(body, text="Exclude difficulty (blank = none)").grid(row=15, column=0, sticky="w", pady=5)
-            ttk.Entry(body, textvariable=exclude_difficulty_var).grid(row=15, column=1, sticky="ew", pady=5)
-            ttk.Label(body, text="Exclude phase").grid(row=16, column=0, sticky="w", pady=5)
+                         values=("ALL", "ANY")).grid(row=15, column=1, sticky="ew", pady=5)
+            ttk.Label(body, text="Exclude difficulty (blank = none)").grid(row=16, column=0, sticky="w", pady=5)
+            ttk.Entry(body, textvariable=exclude_difficulty_var).grid(row=16, column=1, sticky="ew", pady=5)
+            ttk.Label(body, text="Exclude phase").grid(row=17, column=0, sticky="w", pady=5)
             ttk.Combobox(body, textvariable=exclude_phase_var, state="readonly",
-                         values=("any",) + PHASES).grid(row=16, column=1, sticky="ew", pady=5)
+                         values=("any", LOBBY_PHASE) + PHASES).grid(row=17, column=1, sticky="ew", pady=5)
             body.columnconfigure(1, weight=1)
             def save_rule():
                 name = name_var.get().strip()
@@ -1108,7 +1117,8 @@ class DetectorApp:
                     "difficulty": difficulty,
                     "min_level": minimum,
                     "max_level": maximum,
-                    "phase": phase_var.get() if phase_var.get() in ("any",) + PHASES else "any",
+                    "phase": phase_var.get() if phase_var.get() in ("any", LOBBY_PHASE) + PHASES else "any",
+                    "include_lobby": bool(include_lobby_var.get()),
                     "stop_on_exit": bool(stop_var.get()),
                     "loop": bool(loop_var.get()),
                 }
@@ -1177,7 +1187,7 @@ class DetectorApp:
             details = self.scenario_music.explain(
                 self._active_session_id is not None, self.engine.state.in_final_stand,
                 getattr(self, "_current_difficulty", None),
-                self.engine.state.phase if self.engine.state.phase in PHASES else None,
+                self.engine.state.phase if self.engine.state.phase in PHASES or self.engine.state.phase == LOBBY_PHASE else LOBBY_PHASE,
                 current_level, self._celestial_encounter, self._celestial_fight_active,
                 rule_id=rule["id"],
             )
