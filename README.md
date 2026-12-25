@@ -150,3 +150,10 @@ Tests cover the actual timestamp/thread-prefixed Roblox log line, exact category
 ### Dashboard refresh
 
 The dashboard now arranges the six live detection values in a balanced three-column, two-row grid. Music playback has its own panel rather than sharing space with Roblox log controls, and both volume sliders show their current percentage. The default window is larger to give the timeline and controls more room.
+
+
+## Lobby detection
+
+The gameplay phase defaults to **Lobby** whenever no recognized gameplay phase is currently detected, including before calibration, while a pixel sample is unmatched, and after the pixel signal becomes stale. Lobby is a fallback state, not a pixel color that needs calibration.
+
+Music rules set to **Any** gameplay phase exclude Lobby by default. Enable **Include Lobby when phase is Any** to let that rule match in the lobby, or choose **Lobby** as the explicit phase. The Lobby exclusion is absolute even when a rule uses ANY condition logic.
