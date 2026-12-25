@@ -450,7 +450,6 @@ class ScenarioMusicManager:
                     self._playing_rule_id = None
                     self._schedule_retry(match, str(exc))
                     self._record("error", str(exc), next_id)
-                    self._notify(f"Music rule '{match.get('name', 'Unnamed')}' failed: {exc}")
                     return
                 self._playing_rule_id = next_id
                 self.playback_state = "Playing"
