@@ -117,6 +117,22 @@ class ScenarioMusicTests(unittest.TestCase):
         manager.update(True, "Extreme", None, level=46)
         self.assertEqual(player.stops, 1)
 
+    def test_level_diagnostic_shows_detected_level_and_inclusive_range(self):
+        player = FakePlayer()
+        manager = ScenarioMusicManager([rule(min_level=30, max_level=45)], player)
+        explanation = manager.explain(True, False, "Extreme", None, 29)
+        self.assertIn("Level range (detected 29; required 30–45)", explanation[0]["failed"])
+        explanation = manager.explain(True, False, "Extreme", None, 30)
+        self.assertIn("Level range (detected 30; required 30–45)", explanation[0]["passed"])
+        explanation = manager.explain(True, False, "Extreme", None, 45)
+        self.assertIn("Level range (detected 45; required 30–45)", explanation[0]["passed"])
+
+    def test_level_condition_accepts_normalized_level_strings(self):
+        player = FakePlayer()
+        manager = ScenarioMusicManager([rule(min_level=30, max_level=45)], player)
+        manager.update(True, "Extreme", None, level="Level 37")
+        self.assertEqual(player.played, [rule()["audio_path"]])
+
     def test_level_bounds_support_open_ended_ranges_and_require_level(self):
         player = FakePlayer()
         manager = ScenarioMusicManager([rule(min_level=40)], player)
@@ -318,7 +334,7 @@ class ScenarioMusicTests(unittest.TestCase):
         manager = ScenarioMusicManager([rule(min_level=30)], player)
         explanation = manager.explain(True, True, "Extreme", None, None)
         self.assertFalse(explanation[0]["matched"])
-        self.assertIn("Level range", explanation[0]["failed"])
+        self.assertTrue(any("Level range (level unknown; required 30+)" in item for item in explanation[0]["failed"]))
         manager.update(True, "Extreme", None, level=30)
         self.assertEqual(manager.history[-1]["event"], "play")
         manager.HISTORY_LIMIT = 2
