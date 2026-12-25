@@ -703,6 +703,7 @@ class DetectorApp:
         import uuid
         self._active_session_id = session_token or uuid.uuid4().hex
         self.engine.start_session(session_token or self._active_session_id)
+        self.phase_value.set(LOBBY_PHASE)
         self._active_log_path = normalized
         self._active_log_token = session_token
         self._current_difficulty = None
@@ -720,6 +721,7 @@ class DetectorApp:
             self.sessions.on_log_disconnected(reason)
             self._record_event("Connection", reason, self._active_log_path or "")
         self.engine.reset_session()
+        self.phase_value.set(LOBBY_PHASE)
         self._active_session_id = None
         self._active_log_path = None
         self._active_log_token = None
@@ -1137,7 +1139,7 @@ class DetectorApp:
                 self._update_scenario_music()
                 dialog.destroy()
             buttons = ttk.Frame(body)
-            buttons.grid(row=17, column=0, columnspan=2, sticky="e", pady=(14, 0))
+            buttons.grid(row=18, column=0, columnspan=2, sticky="e", pady=(14, 0))
             ttk.Button(buttons, text="Cancel", command=dialog.destroy).pack(side="right")
             ttk.Button(buttons, text="Save rule", command=save_rule).pack(side="right", padx=8)
         def selected_rule():
