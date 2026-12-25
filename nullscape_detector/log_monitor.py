@@ -27,6 +27,7 @@ class LogStatus:
 
 class RobloxLogMonitor:
     QUIET_AFTER_SECONDS = 20.0
+    MAX_LINES_PER_POLL = 10
 
     def __init__(self, folders: list[str], callback: Callable[[str, object], None], poll_seconds: float = 0.6):
         self.folders = list(folders)
@@ -38,6 +39,7 @@ class RobloxLogMonitor:
         self._path: Path | None = None
         self._offset = 0
         self._partial = ""
+        self._pending_lines: list[str] = []
         self._identity: tuple[int, int] | None = None
         self._last_output_monotonic: float | None = None
         self._health_message: str | None = None
@@ -61,6 +63,7 @@ class RobloxLogMonitor:
         self._identity = None
         self._offset = 0
         self._partial = ""
+        self._pending_lines.clear()
 
     def _find_active_log(self) -> Path | None:
         found: list[tuple[float, Path]] = []
@@ -88,6 +91,7 @@ class RobloxLogMonitor:
         self.status.session_id = uuid.uuid4().hex
         self._offset = 0
         self._partial = ""
+        self._pending_lines.clear()
         self._last_output_monotonic = None
         self._health_message = None
         self.status.current_level = None
@@ -140,7 +144,12 @@ class RobloxLogMonitor:
                 self._partial = ""
                 if lines and not lines[-1].endswith(("\n", "\r")):
                     self._partial = lines.pop()
-                for line in lines:
+                self._pending_lines.extend(lines)
+            # Process a bounded batch per poll, preserving order and retaining
+            # any remaining newly appended lines for the next poll.
+            batch = self._pending_lines[:self.MAX_LINES_PER_POLL]
+            del self._pending_lines[:len(batch)]
+            for line in batch:
                     level = parse_bloxstrap_level(line)
                     if level is not None and level != self.status.current_level:
                         self.status.current_level = level
@@ -206,6 +215,7 @@ class RobloxLogMonitor:
                     self._identity = None
                     self._offset = 0
                     self._partial = ""
+                    self._pending_lines.clear()
                     self._last_output_monotonic = None
                     self._health_message = None
                 else:
