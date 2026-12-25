@@ -155,6 +155,17 @@ class ScenarioMusicTests(unittest.TestCase):
         self.assertEqual(player.played, ["high.wav"])
         self.assertTrue(any(item["event"] == "conflict" for item in manager.history))
 
+    def test_unchanged_conflict_is_not_logged_on_every_state_update(self):
+        player = FakePlayer()
+        manager = ScenarioMusicManager([
+            rule("one", audio_path="one.wav"),
+            rule("two", audio_path="two.wav"),
+        ], player)
+        manager.update(True, "Extreme", "Collapse", level=10)
+        manager.update(True, "Extreme", "Collapse", level=11)
+        self.assertEqual(sum(item["event"] == "conflict" for item in manager.history), 1)
+        self.assertEqual(player.played, ["one.wav"])
+
     def test_any_match_mode_allows_one_positive_condition_to_match(self):
         player = FakePlayer()
         configured = rule(match_mode="any", final_stand="yes", difficulty="Extreme")
