@@ -207,10 +207,12 @@ class DetectorApp:
                         # Clear both the status card and the detailed match text so
                         # the old music identifier is not left looking active.
                         self.music_value.set("Not in Final Stand")
-                        self.log_match.set(f"Final Stand ended: level advanced to {self.engine.state.level}")
-                        self._record_event("Level", "Level changed", f"{previous_level} → {self.engine.state.level}")
                         if was_in_final_stand:
+                            self.log_match.set(f"Final Stand ended: level advanced to {self.engine.state.level}")
                             self._record_event("Final Stand", "Final Stand ended", f"Level advanced to {self.engine.state.level}")
+                        else:
+                            self.log_match.set(f"Level changed: {previous_level} → {self.engine.state.level}")
+                        self._record_event("Level", "Level changed", f"{previous_level} → {self.engine.state.level}")
                     elif value is None:
                         self.music_value.set("No Final Stand detected")
                         self.log_match.set("Last match: none")
