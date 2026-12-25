@@ -183,6 +183,50 @@ class ScenarioMusicTests(unittest.TestCase):
         self.assertFalse(explanation[0]["matched"])
         self.assertIn("Excluded difficulty: Casual", explanation[0]["failed"])
 
+    def test_manual_preview_uses_one_shot_playback_without_changing_rule_selection(self):
+        player = FakePlayer()
+        manager = ScenarioMusicManager([rule()], player)
+        manager.update(True, "Extreme", None)
+        selected = manager.playing_rule_id
+        manager.preview("preview.wav")
+        self.assertEqual(player.played, [rule()["audio_path"], "preview.wav"])
+        self.assertEqual(player.loops, [True, False])
+        self.assertEqual(manager.playing_rule_id, selected)
+        self.assertEqual(manager.history[-1]["event"], "preview")
+
+    def test_transport_controls_delegate_to_player_and_volume_is_clamped(self):
+        class ControllablePlayer(FakePlayer):
+            def __init__(self):
+                super().__init__()
+                self.pauses = 0
+                self.resumes = 0
+                self.volumes = []
+            def pause(self):
+                self.pauses += 1
+            def resume(self):
+                self.resumes += 1
+            def set_volume(self, value):
+                self.volumes.append(value)
+
+        player = ControllablePlayer()
+        manager = ScenarioMusicManager([], player)
+        manager.pause()
+        manager.resume()
+        manager.set_volume(1400)
+        self.assertEqual(player.pauses, 1)
+        self.assertEqual(player.resumes, 1)
+        self.assertEqual(player.volumes, [1000])
+
+    def test_manual_stop_suppresses_same_scenario_until_scenario_changes(self):
+        player = FakePlayer()
+        manager = ScenarioMusicManager([rule()], player)
+        manager.update(True, "Extreme", None)
+        manager.stop()
+        manager.update(True, "Extreme", None)
+        self.assertEqual(len(player.played), 1)
+        manager.update(True, "Extreme", "Collapse")
+        self.assertEqual(len(player.played), 2)
+
     def test_explain_reports_missing_conditions_and_history_is_bounded(self):
         player = FakePlayer()
         manager = ScenarioMusicManager([rule(min_level=30)], player)
