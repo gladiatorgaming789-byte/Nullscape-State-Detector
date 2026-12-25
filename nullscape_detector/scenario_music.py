@@ -373,7 +373,7 @@ class ScenarioMusicManager:
         if rule.get("phase", "any") != "any":
             checks.append((f"Phase = {rule['phase']}", phase == rule["phase"]))
         elif phase == "Lobby" and rule.get("include_lobby") is not True:
-            excluded.append("Lobby excluded (enable Include Lobby to allow this rule)")
+            pass
         if rule.get("min_level") is not None or rule.get("max_level") is not None:
             ok = level is not None
             if rule.get("min_level") is not None:
@@ -396,6 +396,8 @@ class ScenarioMusicManager:
         if not isinstance(exclusions, dict):
             exclusions = {}
         excluded = []
+        if phase == "Lobby" and rule.get("phase", "any") == "any" and rule.get("include_lobby") is not True:
+            excluded.append("Lobby excluded (enable Include Lobby to allow this rule)")
         ex_final = exclusions.get("final_stand")
         if ex_final in ("yes", "no") and in_final_stand == (ex_final == "yes"):
             excluded.append("Excluded by Final Stand condition")
