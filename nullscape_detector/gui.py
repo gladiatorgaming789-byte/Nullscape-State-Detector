@@ -1317,11 +1317,15 @@ class DetectorApp:
         ttk.Button(buttons, text="Remove selected", command=remove_folder).pack(side="left", padx=8)
 
         ttk.Label(window, text="Audio fallback", font=("Segoe UI", 11, "bold")).pack(anchor="w", padx=14, pady=(14, 4))
-        fallback_var = tk.StringVar(value=self.config.get("audio_fallback", "disabled"))
+        fallback_var = tk.StringVar(value={
+            "disabled": "Disabled",
+            "vlc": "VLC (minimized)",
+        }.get(self.config.get("audio_fallback", "disabled"), "Disabled"))
         fallback_row = ttk.Frame(window)
         fallback_row.pack(fill="x", padx=14)
         ttk.Label(fallback_row, text="If Windows audio playback fails:", width=27).pack(side="left")
-        ttk.Combobox(fallback_row, textvariable=fallback_var, values=("disabled", "vlc"),
+        ttk.Combobox(fallback_row, textvariable=fallback_var,
+                     values=("Disabled", "VLC (minimized)"),
                      state="readonly", width=18).pack(side="left")
         ttk.Label(window, text="VLC executable (optional; blank uses automatic detection)").pack(anchor="w", padx=14, pady=(7, 2))
         vlc_row = ttk.Frame(window)
@@ -1356,7 +1360,10 @@ class DetectorApp:
             except ValueError:
                 messagebox.showerror("Invalid tolerance", "Enter whole numbers from 0 to 100.", parent=window)
                 return
-            self.config["audio_fallback"] = fallback_var.get()
+            self.config["audio_fallback"] = {
+                "Disabled": "disabled",
+                "VLC (minimized)": "vlc",
+            }.get(fallback_var.get(), "disabled")
             self.config["vlc_path"] = vlc_path_var.get().strip()
             if self.scenario_music is not None:
                 self.scenario_music.player.audio_fallback = self.config["audio_fallback"]
