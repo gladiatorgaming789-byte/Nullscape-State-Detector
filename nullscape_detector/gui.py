@@ -49,7 +49,10 @@ class DetectorApp:
             try:
                 self.scenario_music = ScenarioMusicManager(
                     self.config.get("music_rules", []),
-                    WindowsMciPlayer(),
+                    WindowsMciPlayer(
+                        audio_fallback=self.config.get("audio_fallback", "disabled"),
+                        vlc_path=self.config.get("vlc_path", ""),
+                    ),
                     self._set_music_rule_status,
                 )
             except (OSError, MusicPlaybackError) as exc:
@@ -1290,7 +1293,7 @@ class DetectorApp:
     def open_settings(self):
         window = tk.Toplevel(self.root)
         window.title("Settings")
-        window.geometry("590x420")
+        window.geometry("650x540")
         window.transient(self.root)
         ttk.Label(window, text="Roblox log folders", font=("Segoe UI", 11, "bold")).pack(anchor="w", padx=14, pady=(14, 4))
         listbox = tk.Listbox(window, height=7)
@@ -1313,6 +1316,27 @@ class DetectorApp:
         ttk.Button(buttons, text="Add log folder", command=add_folder).pack(side="left")
         ttk.Button(buttons, text="Remove selected", command=remove_folder).pack(side="left", padx=8)
 
+        ttk.Label(window, text="Audio fallback", font=("Segoe UI", 11, "bold")).pack(anchor="w", padx=14, pady=(14, 4))
+        fallback_var = tk.StringVar(value=self.config.get("audio_fallback", "disabled"))
+        fallback_row = ttk.Frame(window)
+        fallback_row.pack(fill="x", padx=14)
+        ttk.Label(fallback_row, text="If Windows audio playback fails:", width=27).pack(side="left")
+        ttk.Combobox(fallback_row, textvariable=fallback_var, values=("disabled", "vlc"),
+                     state="readonly", width=18).pack(side="left")
+        ttk.Label(window, text="VLC executable (optional; blank uses automatic detection)").pack(anchor="w", padx=14, pady=(7, 2))
+        vlc_row = ttk.Frame(window)
+        vlc_row.pack(fill="x", padx=14)
+        vlc_path_var = tk.StringVar(value=self.config.get("vlc_path", ""))
+        ttk.Entry(vlc_row, textvariable=vlc_path_var).pack(side="left", fill="x", expand=True)
+        def browse_vlc():
+            selected = filedialog.askopenfilename(parent=window, title="Select VLC executable",
+                filetypes=(("VLC executable", "vlc.exe"), ("Executable files", "*.exe")))
+            if selected:
+                vlc_path_var.set(selected)
+        ttk.Button(vlc_row, text="Browse…", command=browse_vlc).pack(side="left", padx=(6, 0))
+        ttk.Label(window, text="VLC opens minimized. External playback bypasses app volume, pause/resume, and crossfades.",
+                  foreground="#555", wraplength=610).pack(anchor="w", padx=14, pady=(5, 0))
+
         ttk.Label(window, text="Per-phase RGB tolerance (0–100)", font=("Segoe UI", 11, "bold")).pack(anchor="w", padx=14, pady=(14, 4))
         tolerance_vars = {}
         for phase in PHASES:
@@ -1332,6 +1356,8 @@ class DetectorApp:
             except ValueError:
                 messagebox.showerror("Invalid tolerance", "Enter whole numbers from 0 to 100.", parent=window)
                 return
+            self.config["audio_fallback"] = fallback_var.get()
+            self.config["vlc_path"] = vlc_path_var.get().strip()
             if self._running:
                 self.pixel_monitor.update_config(self.config)
                 self.log_monitor.update_folders(self.config["log_folders"])
