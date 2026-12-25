@@ -27,7 +27,7 @@ class MusicPlaybackError(RuntimeError):
 
 class WindowsMciPlayer:
     """Dual automatic decks for crossfades plus an isolated preview deck."""
-    def __init__(self, fade_ms=1200, fade_steps=12, volume=700, preview_volume=500):
+    def __init__(self, fade_ms=1200, fade_steps=12, volume=700, preview_volume=500, audio_fallback="disabled", vlc_path=""):
         if os.name != "nt":
             raise MusicPlaybackError("Automatic music playback is currently supported on Windows only.")
         self._winmm = ctypes.WinDLL("winmm")
@@ -44,10 +44,12 @@ class WindowsMciPlayer:
         self._active_auto = None
         self._paused = False
         self._closed = False
+        self.audio_fallback = audio_fallback if audio_fallback in ("disabled", "vlc") else "disabled"
+        self.vlc_path = str(vlc_path or "").strip()
 
     def _new_stream(self, key):
         return {"alias": "ns" + uuid.uuid4().hex[:6],
-                "opened": False, "paused": False, "token": 0, "path": None, "volume": 0}
+                "opened": False, "paused": False, "token": 0, "path": None, "volume": 0, "external_process": None, "external": False}
 
     @staticmethod
     def _clamp_volume(value):
@@ -70,16 +72,24 @@ class WindowsMciPlayer:
     def _close_stream_locked(self, stream):
         stream["token"] += 1
         if stream["opened"]:
-            try:
+            process = stream.get("external_process")
+            if process is not None:
                 try:
-                    self._send(f"stop {stream['alias']}")
-                except MusicPlaybackError:
-                    pass
-            finally:
-                try:
-                    self._send(f"close {stream['alias']}")
-                finally:
-                    stream.update(opened=False, paused=False, path=None)
+                    if process.poll() is None:
+                        process.terminate()
+                        try:
+                            process.wait(timeout=2)
+                        except subprocess.TimeoutExpired:
+                            process.kill()
+                except OSError:
+                    logging.exception("Could not stop external VLC playback")
+            elif not stream.get("external"):
+                for command in (f"stop {stream['alias']}", f"close {stream['alias']}"):
+                    try:
+                        self._send(command)
+                    except MusicPlaybackError:
+                        pass
+            stream.update(opened=False, paused=False, path=None, external=False, external_process=None)
 
     def _pcm_fallback(self, source):
         """Decode MP3 to a cached PCM WAV when Windows MPEG MCI fails."""
@@ -141,7 +151,27 @@ class WindowsMciPlayer:
                 wav = self._pcm_fallback(candidate)
                 self._send(f'open "{wav}" type waveaudio alias {alias}')
             except (MusicPlaybackError, OSError) as exc:
-                raise MusicPlaybackError("Could not open MP3 or PCM fallback. " + " | ".join(errors) + f" | {exc}") from exc
+                if self.audio_fallback != "vlc":
+                    raise MusicPlaybackError("Could not open MP3 or PCM fallback. " + " | ".join(errors) + f" | {exc}") from exc
+                executable = self.vlc_path or shutil.which("vlc")
+                if not executable or not Path(executable).is_file():
+                    raise MusicPlaybackError(
+                        "MCI could not play this file, and VLC fallback is enabled but VLC was not found. "
+                        "Install VLC or select vlc.exe in Settings."
+                    ) from exc
+                command = [executable, "--intf", "dummy", "--qt-start-minimized", "--no-video"]
+                if loop:
+                    command.append("--loop")
+                command.append(resolved)
+                try:
+                    process = subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                                               stderr=subprocess.DEVNULL,
+                                               creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+                except OSError as launch_error:
+                    raise MusicPlaybackError(f"Could not launch VLC: {launch_error}") from launch_error
+                stream.update(opened=True, paused=False, path=resolved, volume=initial_volume,
+                              external=True, external_process=process)
+                return
         stream.update(opened=True, paused=False, path=resolved, volume=initial_volume)
         try:
             self._send(f"setaudio {alias} volume to {initial_volume}")
@@ -168,7 +198,8 @@ class WindowsMciPlayer:
                     with self._lock:
                         if self._closed or token != stream["token"] or not stream["opened"]:
                             return
-                        self._send(f"setaudio {stream['alias']} volume to {value}")
+                        if not stream.get("external"):
+                            self._send(f"setaudio {stream['alias']} volume to {value}")
                         stream["volume"] = value
                 if close_when_done:
                     with self._lock:
@@ -228,7 +259,7 @@ class WindowsMciPlayer:
     def pause(self):
         with self._lock:
             stream = self._streams.get(self._active_auto) if self._active_auto else None
-            if stream and stream["opened"] and not stream["paused"]:
+            if stream and stream["opened"] and not stream["paused"] and not stream.get("external"):
                 self._send(f"pause {stream['alias']}")
                 stream["paused"] = True
                 self._paused = True
@@ -236,7 +267,7 @@ class WindowsMciPlayer:
     def resume(self):
         with self._lock:
             stream = self._streams.get(self._active_auto) if self._active_auto else None
-            if stream and stream["opened"] and stream["paused"]:
+            if stream and stream["opened"] and stream["paused"] and not stream.get("external"):
                 self._send(f"resume {stream['alias']}")
                 stream["paused"] = False
                 self._paused = False
@@ -246,7 +277,7 @@ class WindowsMciPlayer:
         with self._lock:
             self._target_volume = value
             stream = self._streams.get(self._active_auto) if self._active_auto else None
-            if stream and stream["opened"]:
+            if stream and stream["opened"] and not stream.get("external"):
                 self._fade(stream, value, value)
 
     def set_preview_volume(self, value):
@@ -254,7 +285,7 @@ class WindowsMciPlayer:
         with self._lock:
             self._preview_volume = value
             stream = self._streams["preview"]
-            if stream["opened"]:
+            if stream["opened"] and not stream.get("external"):
                 self._fade(stream, value, value)
 
     def _active_position(self, field):
@@ -273,6 +304,9 @@ class WindowsMciPlayer:
             stream = self._streams.get(self._active_auto) if self._active_auto else None
             if not stream or not stream["opened"]:
                 return "stopped"
+            if stream.get("external"):
+                process = stream.get("external_process")
+                return "playing" if process is not None and process.poll() is None else "stopped"
             buffer = ctypes.create_unicode_buffer(512)
             self._send(f"status {stream['alias']} mode", buffer)
             return buffer.value.strip().lower()
