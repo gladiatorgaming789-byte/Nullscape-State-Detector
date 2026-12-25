@@ -154,6 +154,17 @@ class WindowsMciPlayer:
                 finally:
                     self._close_locked()
 
+    def shutdown(self) -> None:
+        """Stop immediately and invalidate all pending fade workers."""
+        with self._lock:
+            self._fade_token += 1
+            if not self._opened:
+                return
+            try:
+                self._send(f"stop {self._alias}")
+            finally:
+                self._close_locked()
+
     def pause(self) -> None:
         with self._lock:
             if self._opened and not self._paused:
@@ -427,6 +438,18 @@ class ScenarioMusicManager:
                 self._manual_stop_signature = self._last_signature
                 self._record("stop", "Playback stopped manually")
                 self._notify("Playback stopped manually")
+
+    def shutdown(self) -> None:
+        with self._lock:
+            action = getattr(self.player, "shutdown", None)
+            try:
+                (action if callable(action) else self.player.stop)()
+            finally:
+                self._playing_rule_id = None
+                self._matched_rule_id = None
+                self._last_signature = None
+                self._manual_stop_signature = None
+                self._record("shutdown", "Playback shut down")
 
     def _notify(self, message):
         if self.on_status:
