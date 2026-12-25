@@ -25,6 +25,20 @@ class EventHistoryCategoryTests(unittest.TestCase):
             reloaded = EventHistory(path)
             self.assertEqual(reloaded.events, history.events)
 
+    def test_scenario_events_are_supported_and_persisted(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "events.json"
+            history = EventHistory(path)
+            entry = history.add(
+                "Scenario",
+                "Combined scenario changed",
+                "Celestial Fight · Extreme · Level 42",
+                "session-scenario",
+            )
+            self.assertEqual(entry["category"], "Scenario")
+            reloaded = EventHistory(path)
+            self.assertEqual(reloaded.events[-1]["details"], "Celestial Fight · Extreme · Level 42")
+
     def test_unknown_categories_are_still_rejected(self):
         with tempfile.TemporaryDirectory() as directory:
             history = EventHistory(Path(directory) / "events.json")
