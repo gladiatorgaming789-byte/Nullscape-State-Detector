@@ -92,9 +92,43 @@ def validate_config(raw: Any) -> dict[str, Any]:
             fight = item.get("celestial_fight", "any")
             if fight not in ("any", "yes", "no"):
                 fight = "any"
+            priority = item.get("priority", 0)
+            if isinstance(priority, bool) or not isinstance(priority, int):
+                priority = 0
+            priority = min(1000, max(-1000, priority))
+            match_mode = item.get("match_mode", "all")
+            if match_mode not in ("all", "any"):
+                match_mode = "all"
+            raw_exclusions = item.get("exclude_conditions", {})
+            if not isinstance(raw_exclusions, dict):
+                raw_exclusions = {}
+            excluded_final = raw_exclusions.get("final_stand")
+            if excluded_final not in ("yes", "no"):
+                excluded_final = "any"
+            excluded_difficulty = raw_exclusions.get("difficulty", "")
+            if not isinstance(excluded_difficulty, str):
+                excluded_difficulty = ""
+            excluded_phase = raw_exclusions.get("phase", "any")
+            if excluded_phase != "any" and excluded_phase not in PHASES:
+                excluded_phase = "any"
+            excluded_encounter = raw_exclusions.get("celestial_encounter")
+            if type(excluded_encounter) is not int or excluded_encounter not in range(1, 6):
+                excluded_encounter = None
+            excluded_fight = raw_exclusions.get("celestial_fight", "any")
+            if excluded_fight not in ("any", "yes", "no"):
+                excluded_fight = "any"
             clean_rules.append({
                 "id": rule_id,
                 "name": name.strip(),
+                "priority": priority,
+                "match_mode": match_mode,
+                "exclude_conditions": {
+                    "final_stand": excluded_final,
+                    "difficulty": excluded_difficulty.strip()[:80],
+                    "phase": excluded_phase,
+                    "celestial_encounter": excluded_encounter,
+                    "celestial_fight": excluded_fight,
+                },
                 "audio_path": audio_path.strip(),
                 "enabled": item.get("enabled") is not False,
                 "final_stand": final_stand,
