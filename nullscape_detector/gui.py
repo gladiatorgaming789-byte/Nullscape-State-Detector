@@ -129,10 +129,14 @@ class DetectorApp:
         ttk.Button(music_controls, text="Pause music", command=self.pause_music).pack(side="left")
         ttk.Button(music_controls, text="Resume music", command=self.resume_music).pack(side="left", padx=6)
         ttk.Button(music_controls, text="Stop music", command=self.stop_music).pack(side="left")
-        ttk.Label(music_controls, text="Volume").pack(side="left", padx=(14, 5))
+        ttk.Label(music_controls, text="Auto").pack(side="left", padx=(14, 5))
         self.music_volume = tk.IntVar(value=700)
         ttk.Scale(music_controls, from_=0, to=1000, variable=self.music_volume,
-                  command=self._change_music_volume, length=140).pack(side="left")
+                  command=self._change_music_volume, length=110).pack(side="left")
+        ttk.Label(music_controls, text="Preview").pack(side="left", padx=(10, 5))
+        self.preview_volume = tk.IntVar(value=500)
+        ttk.Scale(music_controls, from_=0, to=1000, variable=self.preview_volume,
+                  command=self._change_preview_volume, length=110).pack(side="left")
         history_frame = ttk.LabelFrame(outer, text="Gameplay event timeline", padding=10)
         history_frame.pack(fill="both", expand=True, pady=(6, 0))
         history_controls = ttk.Frame(history_frame)
@@ -573,6 +577,14 @@ class DetectorApp:
             self.scenario_music.set_volume(round(float(value)))
         except (MusicPlaybackError, ValueError) as exc:
             self._set_music_rule_status(f"Volume control failed: {exc}")
+
+    def _change_preview_volume(self, value):
+        if self.scenario_music is None:
+            return
+        try:
+            self.scenario_music.set_preview_volume(round(float(value)))
+        except (MusicPlaybackError, ValueError) as exc:
+            self._set_music_rule_status(f"Preview volume control failed: {exc}")
 
     def pause_music(self):
         if self.scenario_music is None:
