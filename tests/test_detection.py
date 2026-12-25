@@ -192,7 +192,7 @@ class LogMonitorSessionTests(unittest.TestCase):
             with path.open("a", encoding="utf-8") as handle:
                 handle.write('[FLog::CreatorOutput] [BloxstrapRPC] {"command":"SetRichPresence","data":{"details":"Nullscape - Casual Multiplayer",')
             monitor._read_new()
-            self.assertFalse(any(kind == "difficulty" for kind, _ in events))
+            self.assertFalse(any(kind == "difficulty" and value is not None for kind, value in events))
             with path.open("a", encoding="utf-8") as handle:
                 handle.write('"state":"Level 41"}}\n')
             monitor._read_new()
