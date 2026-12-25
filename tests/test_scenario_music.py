@@ -266,7 +266,7 @@ class ScenarioMusicTests(unittest.TestCase):
 
         player = PositionPlayer()
         first = rule("first", audio_path="first.wav")
-        second = rule("second", audio_path="second.wav", phase="Collapse")
+        second = rule("second", audio_path="second.wav", phase="Collapse", priority=10)
         manager = ScenarioMusicManager([first, second], player)
         manager.update(True, "Extreme", "Regular Round")
         player.position = 42_500
