@@ -28,11 +28,13 @@ def replay_log_file(path: str | Path) -> dict[str, Any]:
 
     captured: list[tuple[str, object]] = []
     monitor = RobloxLogMonitor([], lambda kind, value: captured.append((kind, value)))
+    # Replay can use larger batches because it runs in a dedicated worker and
+    # has no live UI polling deadline; parsing and event arbitration stay equal.
+    monitor.MAX_LINES_PER_POLL = 2000
     monitor._switch_file(source, skip_existing=False)
 
-    # The live monitor intentionally handles only a small batch each poll.
-    # Drain every batch here so a saved file can be analyzed in one operation.
-    max_iterations = max(1000, (size // monitor.MAX_BYTES_PER_POLL + 2) * (monitor.MAX_BYTES_PER_POLL // 8 + 2))
+    # Drain every byte and complete line without changing the live monitor.
+    max_iterations = max(100, (size // monitor.MAX_BYTES_PER_POLL + 2) * 100)
     iterations = 0
     while iterations < max_iterations:
         before = (monitor._offset, len(monitor._pending_lines))
