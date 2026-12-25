@@ -56,7 +56,7 @@ The app also parses BloxstrapRPC messages in CreatorOutput, for example:
 
 Only a valid `SetRichPresence` JSON message is accepted. The level parser requires `data.state` to match `Level N`; the difficulty parser requires `data.details` to match `Nullscape - <difficulty> Multiplayer` (case-insensitive). Malformed JSON, unrelated RPC commands, other log categories, and non-level presence states are ignored. The GUI shows the latest level separately and clears it when the active Roblox log session changes. Repeated updates for the same level do not generate duplicate level events.
 
-The monitor detects same-path log replacement and truncation as new sessions, retries temporary file-access failures, and reports a quiet log without incorrectly declaring Roblox disconnected. Quiet output alone is not treated as proof of disconnection. Each valid repeated level/difficulty RPC refreshes that signal's freshness without creating duplicate transition events. Log reads are bounded to 256 KiB and ten complete lines per live poll so large bursts do not monopolize the monitor thread.
+The monitor detects same-path log replacement and truncation as new sessions, retries temporary file-access failures, and reports a quiet log without incorrectly declaring Roblox disconnected. Quiet output alone is not treated as proof of disconnection. Each valid repeated level/difficulty RPC refreshes that signal's freshness without creating duplicate transition events. Log reads are bounded to 256 Ki characters and ten complete lines per live poll so large bursts do not monopolize the monitor thread.
 
 ### Detection confidence and stale-state handling
 
