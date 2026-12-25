@@ -249,6 +249,7 @@ class GameplaySessionStore:
             if self._active is not None:
                 self._event("Log disconnected", reason)
                 self._disconnect_context = (self._active.get("current_level"), self._active.get("difficulty"))
+                self._close_celestial_fight(now_epoch, confirmed=False)
                 self._accumulate_phase(now_epoch)
                 self._active["last_phase"] = None
                 self._active["last_phase_at"] = None
@@ -261,6 +262,7 @@ class GameplaySessionStore:
             if self._connected and level is not None:
                 self._seen_level_after_connect = True
             if self._active is not None and self._connected and not self._reconnect_pending and level is not None and level != previous:
+                self._close_celestial_fight(confirmed=False)
                 now = _now_iso()
                 self._active["current_level"] = level
                 self._active["end_level"] = level
