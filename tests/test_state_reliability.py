@@ -24,6 +24,13 @@ class ExplicitStateTransitionTests(unittest.TestCase):
         engine.update_level(17)
         self.assertTrue(engine.state.in_final_stand)
 
+    def test_unknown_level_clears_final_stand_even_when_level_is_already_unknown(self):
+        engine = StateEngine()
+        engine.update_music(identify_final_stand("[x] [FLog::CreatorOutput] FindYourFlame"))
+        engine.update_level(None)
+        self.assertFalse(engine.state.in_final_stand)
+        self.assertEqual(engine.state.music, "No Final Stand identifier detected")
+
     def test_repeated_same_level_is_not_a_transition(self):
         engine = StateEngine()
         engine.update_level(17)
