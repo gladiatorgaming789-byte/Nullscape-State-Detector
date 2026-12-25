@@ -44,6 +44,8 @@ class DetectorApp:
         self._active_log_path: str | None = None
         self._active_log_token: str | None = None
         self._last_recorded_phase: str | None = None
+        self._celestial_encounter = None
+        self._celestial_fight_active = False
         self.log_monitor = RobloxLogMonitor(self.config["log_folders"], self._post)
         self.pixel_monitor = PixelMonitor(self.config, self._post)
         self._running = False
@@ -196,6 +198,8 @@ class DetectorApp:
                         self.log_match.set("Last match: none")
                     self._update_scenario_music()
                 elif kind == "celestial_stage":
+                    self._celestial_encounter = value["encounter"] if value else None
+                    self._update_scenario_music()
                     if value is None:
                         self.celestial_encounter_value.set("Not detected")
                     else:
@@ -208,12 +212,17 @@ class DetectorApp:
                     active = bool(value)
                     previous = getattr(self, "_celestial_fight_active", False)
                     self._celestial_fight_active = active
+                    self._update_scenario_music()
                     self.celestial_value.set("FIGHT STARTED" if active else "Not detected")
                     if active and not previous:
                         details = "Final dialogue detected: YOU SHALL WILT IN THIS DANCE WITH ME."
                         self._record_event("Celestial Fight", "Celestial Fight started", details)
                         self.sessions.on_event("Celestial Fight started", details)
                 elif kind == "celestial_fight_end":
+                    self._celestial_fight_active = False
+                    if value is None:
+                        self._celestial_encounter = None
+                    self._update_scenario_music()
                     if value is None:
                         self._celestial_fight_active = False
                         self.celestial_value.set("Not detected")
@@ -289,6 +298,7 @@ class DetectorApp:
         self._active_log_path = normalized
         self._active_log_token = session_token
         self._current_difficulty = None
+        self._celestial_encounter = None
         self.difficulty_value.set("Not detected")
         self._celestial_fight_active = False
         self.celestial_value.set("Not detected")
@@ -335,6 +345,8 @@ class DetectorApp:
             phase,
             connected=self._active_session_id is not None,
             level=current_level,
+            encounter=self._celestial_encounter,
+            fight=self._celestial_fight_active,
         )
 
     def open_music_rules(self):
@@ -364,6 +376,10 @@ class DetectorApp:
                 conditions.append("Final Stand")
             elif rule.get("final_stand") == "no":
                 conditions.append("Not Final Stand")
+            if rule.get("celestial_encounter") is not None:
+                conditions.append(f'Celestial encounter {rule["celestial_encounter"]}')
+            if rule.get("celestial_fight", "any") != "any":
+                conditions.append("In Celestial fight" if rule["celestial_fight"] == "yes" else "Not in Celestial fight")
             difficulty = rule.get("difficulty", "").strip()
             if difficulty:
                 conditions.append(f"Difficulty: {difficulty}")
@@ -393,7 +409,7 @@ class DetectorApp:
             rule = dict(existing or {})
             dialog = tk.Toplevel(window)
             dialog.title("Edit music rule" if existing else "Add music rule")
-            dialog.geometry("560x455")
+            dialog.geometry("620x580")
             dialog.transient(window)
             dialog.grab_set()
             body = ttk.Frame(dialog, padding=14)
@@ -407,6 +423,8 @@ class DetectorApp:
             phase_var = tk.StringVar(value=rule.get("phase", "any"))
             min_level_var = tk.StringVar(value="" if rule.get("min_level") is None else str(rule["min_level"]))
             max_level_var = tk.StringVar(value="" if rule.get("max_level") is None else str(rule["max_level"]))
+            encounter_var = tk.StringVar(value=str(rule.get("celestial_encounter") or "Any"))
+            fight_var = tk.StringVar(value={"yes": "In fight", "no": "Not in fight"}.get(rule.get("celestial_fight"), "Any"))
             enabled_var = tk.BooleanVar(value=rule.get("enabled", True))
             stop_var = tk.BooleanVar(value=rule.get("stop_on_exit", True))
             loop_var = tk.BooleanVar(value=rule.get("loop", True))
@@ -444,6 +462,12 @@ class DetectorApp:
                             variable=loop_var).grid(row=8, column=1, sticky="w", pady=5)
             ttk.Checkbutton(body, text="Stop this track when the scenario no longer matches",
                             variable=stop_var).grid(row=9, column=1, sticky="w", pady=5)
+            ttk.Label(body, text="Celestial encounter").grid(row=11, column=0, sticky="w", pady=5)
+            ttk.Combobox(body, textvariable=encounter_var, state="readonly",
+                         values=("Any", "1", "2", "3", "4", "5")).grid(row=11, column=1, sticky="ew", pady=5)
+            ttk.Label(body, text="Celestial fight").grid(row=12, column=0, sticky="w", pady=5)
+            ttk.Combobox(body, textvariable=fight_var, state="readonly",
+                         values=("Any", "In fight", "Not in fight")).grid(row=12, column=1, sticky="ew", pady=5)
             body.columnconfigure(1, weight=1)
             def save_rule():
                 name = name_var.get().strip()
@@ -479,6 +503,8 @@ class DetectorApp:
                     "audio_path": audio_path,
                     "enabled": bool(enabled_var.get()),
                     "final_stand": final_value,
+                    "celestial_encounter": None if encounter_var.get() == "Any" else int(encounter_var.get()),
+                    "celestial_fight": {"Any": "any", "In fight": "yes", "Not in fight": "no"}[fight_var.get()],
                     "difficulty": difficulty,
                     "min_level": minimum,
                     "max_level": maximum,
@@ -501,7 +527,7 @@ class DetectorApp:
                 self._update_scenario_music()
                 dialog.destroy()
             buttons = ttk.Frame(body)
-            buttons.grid(row=10, column=0, columnspan=2, sticky="e", pady=(14, 0))
+            buttons.grid(row=13, column=0, columnspan=2, sticky="e", pady=(14, 0))
             ttk.Button(buttons, text="Cancel", command=dialog.destroy).pack(side="right")
             ttk.Button(buttons, text="Save rule", command=save_rule).pack(side="right", padx=8)
         def selected_rule():
