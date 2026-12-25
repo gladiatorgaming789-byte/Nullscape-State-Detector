@@ -82,9 +82,20 @@ class DetectorApp:
         self.theme_button = ttk.Button(header, text="Enable dark mode", command=self.toggle_theme)
         self.theme_button.pack(side="right")
         ttk.Label(outer, text="Pixel phase detection + independent Roblox music-log detection",
-                  style="Subtitle.TLabel").pack(anchor="w", pady=(2, 14))
+                  style="Subtitle.TLabel").pack(anchor="w", pady=(2, 10))
 
-        top = ttk.Frame(outer)
+        self.pages = ttk.Notebook(outer)
+        self.pages.pack(fill="both", expand=True)
+        self.dashboard_page = ttk.Frame(self.pages, padding=(4, 8))
+        self.music_page = ttk.Frame(self.pages, padding=(4, 8))
+        self.activity_page = ttk.Frame(self.pages, padding=(4, 8))
+        self.tools_page = ttk.Frame(self.pages, padding=(4, 8))
+        self.pages.add(self.dashboard_page, text="Dashboard")
+        self.pages.add(self.music_page, text="Music")
+        self.pages.add(self.activity_page, text="Activity")
+        self.pages.add(self.tools_page, text="Tools")
+
+        top = ttk.Frame(self.dashboard_page)
         top.pack(fill="x", pady=(0, 10))
         for column in range(3):
             top.columnconfigure(column, weight=1, uniform="status")
@@ -96,7 +107,7 @@ class DetectorApp:
         self.celestial_encounter_value = self._status_card(top, "CELESTIAL ENCOUNTER", "Not detected")
         self.celestial_value = self._status_card(top, "CELESTIAL FIGHT", "Not detected")
         self.scenario_value = tk.StringVar(value="Disconnected · waiting for detection")
-        scenario_strip = ttk.Frame(outer)
+        scenario_strip = ttk.Frame(self.dashboard_page)
         scenario_strip.pack(fill="x", pady=(0, 8))
         ttk.Label(scenario_strip, text="ROBLOX:", font=("Segoe UI", 9, "bold")).pack(side="left")
         self.connection_value = tk.StringVar(value="Not connected")
@@ -104,7 +115,7 @@ class DetectorApp:
         ttk.Label(scenario_strip, text="CURRENT SCENARIO:", font=("Segoe UI", 9, "bold")).pack(side="left")
         ttk.Label(scenario_strip, textvariable=self.scenario_value, wraplength=720).pack(side="left", padx=(8, 0))
 
-        pixel = ttk.LabelFrame(outer, text="Pixel detector", padding=12)
+        pixel = ttk.LabelFrame(self.dashboard_page, text="Pixel detector", padding=12)
         pixel.pack(fill="x", pady=6)
         self.pixel_rgb = tk.StringVar(value="RGB: —")
         self.pixel_info = tk.StringVar(value="Coordinate: not configured")
@@ -115,7 +126,7 @@ class DetectorApp:
         ttk.Button(pixel, text="Calibrate pixel", command=self.open_calibration).grid(row=0, column=1, rowspan=3, padx=12)
         pixel.columnconfigure(0, weight=1)
 
-        logs = ttk.LabelFrame(outer, text="Roblox log detector", padding=12)
+        logs = ttk.LabelFrame(self.dashboard_page, text="Roblox log detector", padding=12)
         logs.pack(fill="x", pady=6)
         self.log_status = tk.StringVar(value="Waiting for Roblox log")
         self.log_path = tk.StringVar(value="No log selected")
@@ -127,13 +138,9 @@ class DetectorApp:
         controls.pack(anchor="w", pady=(12, 0))
         self.run_button = ttk.Button(controls, text="Start detection", command=self.toggle_detection)
         self.run_button.pack(side="left")
-        ttk.Button(controls, text="Settings", command=self.open_settings).pack(side="left", padx=8)
-        ttk.Button(controls, text="Debug console", command=self.open_debug_console).pack(side="left")
-        ttk.Button(controls, text="Replay log", command=self.open_log_replay).pack(side="left", padx=8)
-        ttk.Button(controls, text="Save configuration", command=self.save).pack(side="left")
-        ttk.Button(controls, text="Gameplay sessions", command=self.open_sessions).pack(side="left", padx=8)
-        ttk.Button(controls, text="Music rules", command=self.open_music_rules).pack(side="left")
-        music_frame = ttk.LabelFrame(outer, text="Music playback", padding=12)
+        ttk.Label(controls, text="Use the Music and Tools tabs for additional controls.",
+                  style="Muted.TLabel").pack(side="left", padx=10)
+        music_frame = ttk.LabelFrame(self.music_page, text="Music playback", padding=12)
         music_frame.pack(fill="x", pady=6)
         self.playback_indicator = tk.StringVar(value="Stopped")
         ttk.Label(music_frame, textvariable=self.playback_indicator,
@@ -168,7 +175,7 @@ class DetectorApp:
         ttk.Scale(music_controls, from_=0, to=100, variable=self.preview_volume,
                   command=self._change_preview_volume, length=125).pack(side="left")
         ttk.Label(music_controls, textvariable=self.preview_volume_label, width=4).pack(side="left")
-        history_frame = ttk.LabelFrame(outer, text="Gameplay event timeline", padding=10)
+        history_frame = ttk.LabelFrame(self.activity_page, text="Gameplay event timeline", padding=10)
         history_frame.pack(fill="both", expand=True, pady=(6, 0))
         history_controls = ttk.Frame(history_frame)
         history_controls.pack(fill="x", pady=(0, 7))
@@ -199,8 +206,31 @@ class DetectorApp:
         self.history_tree.pack(side="left", fill="both", expand=True)
         history_scroll.pack(side="right", fill="y")
         self._render_event_history()
-        ttk.Label(outer, text="Final Stand music is read from Roblox logs; it does not replace the pixel phase.",
+        ttk.Label(self.dashboard_page, text="Final Stand music is read from Roblox logs; it does not replace the pixel phase.",
                   style="Muted.TLabel").pack(anchor="w", pady=(8, 0))
+
+        tools_intro = ttk.Label(self.tools_page, text="Utilities and configuration",
+                                font=("Segoe UI", 13, "bold"))
+        tools_intro.pack(anchor="w", pady=(0, 10))
+        tool_cards = ttk.Frame(self.tools_page)
+        tool_cards.pack(fill="x")
+        tool_actions = (
+            ("Settings", self.open_settings, "Configure log folders, audio fallback, and appearance."),
+            ("Music rules", self.open_music_rules, "Create, test, prioritize, and organize scenario tracks."),
+            ("Gameplay sessions", self.open_sessions, "Browse saved gameplay session summaries."),
+            ("Replay log", self.open_log_replay, "Replay a saved Roblox log in an isolated session."),
+            ("Debug console", self.open_debug_console, "Inspect live detections, freshness, and diagnostic traces."),
+            ("Save configuration", self.save, "Write current settings and music rules to config.json."),
+        )
+        for index, (label, command, description) in enumerate(tool_actions):
+            card = ttk.LabelFrame(tool_cards, text=label, padding=12)
+            card.grid(row=index // 2, column=index % 2, sticky="nsew",
+                      padx=(0, 6 if index % 2 == 0 else 0),
+                      pady=(0, 8))
+            ttk.Label(card, text=description, wraplength=360).pack(anchor="w", pady=(0, 8))
+            ttk.Button(card, text=label, command=command).pack(anchor="w")
+        tool_cards.columnconfigure(0, weight=1)
+        tool_cards.columnconfigure(1, weight=1)
 
 
     def _apply_theme(self):
@@ -251,6 +281,12 @@ class DetectorApp:
                         foreground=palette["fg"], bordercolor=palette["border"], rowheight=25)
         style.configure("Treeview.Heading", background=palette["surface_alt"], foreground=palette["fg"],
                         relief="flat")
+        style.configure("TNotebook", background=palette["bg"], bordercolor=palette["border"])
+        style.configure("TNotebook.Tab", background=palette["surface_alt"],
+                        foreground=palette["fg"], padding=(14, 8))
+        style.map("TNotebook.Tab",
+                  background=[("selected", palette["surface"])],
+                  foreground=[("selected", palette["accent"])])
         style.map("Treeview", background=[("selected", palette["selected"])],
                   foreground=[("selected", palette["fg"])])
         if hasattr(self, "theme_button"):
