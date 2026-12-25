@@ -28,7 +28,7 @@ class CelestialEncounterTracker:
         self.reset()
 
     def reset(self) -> None:
-        self.encounter: int | None = None
+        self.encounter: int = 0
         self.fight_state = "not_started"
 
     @staticmethod
@@ -63,12 +63,23 @@ class CelestialEncounterTracker:
                 "details": FIGHT_END_MARKER,
             }
 
-        for encounter, marker in STAGE_MARKERS:
-            matched = dialogue.strip() == marker if encounter == 5 else marker in dialogue
-            if not matched:
-                continue
-            if self.encounter is not None and encounter <= self.encounter:
-                return None
+        expected_encounter = self.encounter + 1
+        if expected_encounter > len(STAGE_MARKERS):
+            return None
+
+        encounter, marker = STAGE_MARKERS[expected_encounter - 1]
+        # Exact full-line matching plus strict progression prevents generic
+        # dialogue from jumping directly to a later encounter.
+        if dialogue != marker:
+            return None
+        self.encounter = encounter
+        return {
+            "kind": "encounter",
+            "encounter": encounter,
+            "label": f"Encounter {encounter}",
+            "details": marker,
+        }
+
             self.encounter = encounter
             return {
                 "kind": "encounter",
