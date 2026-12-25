@@ -134,3 +134,8 @@ Tests cover the actual timestamp/thread-prefixed Roblox log line, exact category
 - **Wrong phase / flickering:** choose a stable pixel and increase that phase's tolerance slightly. Avoid animated or antialiased edges.
 - **Collapse color changed:** recalibrate Collapse after changing Nullscape's alternate-colors setting.
 - **Level not shown:** confirm that Roblox is emitting a BloxstrapRPC `SetRichPresence` message whose `data.state` is formatted as `Level N`.
+
+
+### Dashboard refresh
+
+The dashboard now arranges the six live detection values in a balanced three-column, two-row grid. Music playback has its own panel rather than sharing space with Roblox log controls, and both volume sliders show their current percentage. The default window is larger to give the timeline and controls more room.
