@@ -33,8 +33,8 @@ def replay_log_file(path: str | Path) -> dict[str, Any]:
     monitor.MAX_LINES_PER_POLL = 2000
     monitor._switch_file(source, skip_existing=False)
 
-    # Drain every byte and complete line without changing the live monitor.
-    max_iterations = max(100, (size // monitor.MAX_BYTES_PER_POLL + 2) * 100)
+    # Drain every character chunk and complete line without changing the live monitor.
+    max_iterations = max(100, (size // monitor.MAX_CHARS_PER_POLL + 2) * 100)
     iterations = 0
     while iterations < max_iterations:
         before = (monitor._offset, len(monitor._pending_lines))
