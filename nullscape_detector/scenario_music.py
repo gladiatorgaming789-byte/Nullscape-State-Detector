@@ -159,6 +159,13 @@ class WindowsMciPlayer:
                     raise MusicPlaybackError("Could not open MP3 or PCM fallback. " + " | ".join(errors) + f" | {fallback_error}") from fallback_error
                 exc = fallback_error
                 executable = self.vlc_path or shutil.which("vlc")
+                if not executable:
+                    for root in (os.environ.get("ProgramFiles"), os.environ.get("ProgramFiles(x86)")):
+                        if root:
+                            candidate_vlc = Path(root) / "VideoLAN" / "VLC" / "vlc.exe"
+                            if candidate_vlc.is_file():
+                                executable = str(candidate_vlc)
+                                break
                 if not executable or not Path(executable).is_file():
                     raise MusicPlaybackError(
                         "MCI could not play this file, and VLC fallback is enabled but VLC was not found. "
