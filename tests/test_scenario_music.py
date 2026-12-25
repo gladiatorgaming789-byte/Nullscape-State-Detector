@@ -231,6 +231,29 @@ class ScenarioMusicTests(unittest.TestCase):
         self.assertEqual(player.shutdowns, 1)
         self.assertEqual(manager.history[-1]["event"], "shutdown")
 
+    def test_interrupted_scenario_track_resumes_from_saved_position(self):
+        class PositionPlayer(FakePlayer):
+            def __init__(self):
+                super().__init__()
+                self.position = 0
+                self.seeks = []
+            def position_ms(self):
+                return self.position
+            def seek(self, value):
+                self.seeks.append(value)
+                self.position = value
+
+        player = PositionPlayer()
+        first = rule("first", audio_path="first.wav")
+        second = rule("second", audio_path="second.wav", phase="Collapse")
+        manager = ScenarioMusicManager([first, second], player)
+        manager.update(True, "Extreme", "Regular Round")
+        player.position = 42_500
+        manager.update(True, "Extreme", "Collapse")
+        manager.update(True, "Extreme", "Regular Round")
+        self.assertEqual(player.played, ["first.wav", "second.wav", "first.wav"])
+        self.assertEqual(player.seeks, [42_500])
+
     def test_manual_stop_suppresses_same_scenario_until_scenario_changes(self):
         player = FakePlayer()
         manager = ScenarioMusicManager([rule()], player)
