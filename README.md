@@ -8,7 +8,7 @@ A Windows desktop utility that combines three independent signals from Nullscape
 - **Difficulty detector:** extracts the difficulty from BloxstrapRPC `data.details`, such as `"Nullscape - Casual Multiplayer"`.
 - **Celestial encounter tracker:** recognizes distinctive dialogue markers for Encounters 1–5, then separately detects the fight start and the opening line of the post-fight dialogue.
 
-The input signals remain independently visible, while the **Current scenario** strip combines the latest valid phase, level, difficulty, Final Stand, and Celestial state into one readable context. Missing values stay unknown rather than being guessed. Scenario transitions are recorded only when a meaningful field changes; repeated identical telemetry does not generate duplicate transitions.
+The input signals remain independently visible, while the **Current scenario** strip combines the latest valid phase, level, difficulty, Final Stand, and Celestial state into one readable context. Missing level, difficulty, and encounter values stay unknown rather than being guessed; the gameplay phase intentionally defaults to Lobby until a known phase is detected. Scenario transitions are recorded only when a meaningful field changes; repeated identical telemetry does not generate duplicate transitions.
 
 ## Requirements
 
