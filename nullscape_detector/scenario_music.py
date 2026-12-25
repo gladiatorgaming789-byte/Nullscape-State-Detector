@@ -723,7 +723,7 @@ class ScenarioMusicManager:
             action(position_ms)
 
     def set_volume(self, value: int) -> None:
-        value = WindowsMciPlayer._clamp_volume(value)
+        value = JustPlaybackPlayer._clamp_volume(value)
         with self._lock:
             action = getattr(self.player, "set_volume", None)
             if not callable(action):
@@ -731,7 +731,7 @@ class ScenarioMusicManager:
             action(value)
 
     def set_preview_volume(self, value: int) -> None:
-        value = WindowsMciPlayer._clamp_volume(value)
+        value = JustPlaybackPlayer._clamp_volume(value)
         with self._lock:
             action = getattr(self.player, "set_preview_volume", None)
             if not callable(action):
