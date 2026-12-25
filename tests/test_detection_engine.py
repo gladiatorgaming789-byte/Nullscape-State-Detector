@@ -75,6 +75,21 @@ class ConfidenceTests(unittest.TestCase):
         self.assertFalse(engine.state.celestial_fight)
 
 
+class BoundedMonitorTests(unittest.TestCase):
+    def test_each_poll_reads_bounded_bytes_and_processes_at_most_ten_lines(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "Player.log"
+            path.write_text(("[FLog::CreatorOutput] harmless output\\n") * 200, encoding="utf-8")
+            events = []
+            monitor = RobloxLogMonitor([directory], lambda kind, value: events.append((kind, value)))
+            monitor.MAX_BYTES_PER_POLL = 1024
+            monitor._switch_file(path, skip_existing=False)
+            monitor._read_new()
+            self.assertEqual(monitor.status.lines_processed, 10)
+            self.assertGreater(monitor.status.pending_lines, 0)
+            self.assertLess(monitor._offset, path.stat().st_size)
+
+
 class PriorityTests(unittest.TestCase):
     def test_level_transition_has_priority_over_final_stand_marker_on_same_line(self):
         with tempfile.TemporaryDirectory() as directory:
