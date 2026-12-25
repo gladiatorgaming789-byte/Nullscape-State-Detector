@@ -308,7 +308,8 @@ class DetectorApp:
                 self.phase_value.set(self.engine.state.phase)
             if "level" in expired:
                 self.level_value.set(self.engine.state.level)
-                self.music_value.set("Not in Final Stand")
+                if not self.engine.state.in_final_stand:
+                    self.music_value.set("Not in Final Stand")
                 self.log_match.set("Level signal expired; waiting for fresh level telemetry")
             if "difficulty" in expired:
                 self._current_difficulty = None
