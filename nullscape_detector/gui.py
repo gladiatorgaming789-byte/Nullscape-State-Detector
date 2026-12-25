@@ -18,6 +18,7 @@ from .log_replay import replay_log_file
 from .pixel_detector import PixelMonitor, PixelReading
 from .state_engine import StateEngine
 from .scenario_music import MusicPlaybackError, ScenarioMusicManager, WindowsMciPlayer
+from .scenario_engine import ScenarioEngine
 
 
 class DetectorApp:
@@ -38,6 +39,8 @@ class DetectorApp:
         self._debug_summary = None
         self._debug_filter = None
         self.engine = StateEngine()
+        self.scenario_engine = ScenarioEngine()
+        self._scenario_snapshot = None
         self.history = EventHistory(APP_DIR / "event_history.json")
         self.sessions = GameplaySessionStore(APP_DIR / "gameplay_sessions.json")
         self.scenario_music = None
@@ -85,6 +88,11 @@ class DetectorApp:
         self.difficulty_value = self._status_card(top, "DIFFICULTY", "Not detected")
         self.celestial_encounter_value = self._status_card(top, "CELESTIAL ENCOUNTER", "Not detected")
         self.celestial_value = self._status_card(top, "CELESTIAL FIGHT", "Not detected")
+        self.scenario_value = tk.StringVar(value="Disconnected · waiting for detection")
+        scenario_strip = ttk.Frame(outer)
+        scenario_strip.pack(fill="x", pady=(0, 8))
+        ttk.Label(scenario_strip, text="CURRENT SCENARIO:", font=("Segoe UI", 9, "bold")).pack(side="left")
+        ttk.Label(scenario_strip, textvariable=self.scenario_value, wraplength=850).pack(side="left", padx=(8, 0))
 
         pixel = ttk.LabelFrame(outer, text="Pixel detector", padding=12)
         pixel.pack(fill="x", pady=6)
@@ -124,7 +132,7 @@ class DetectorApp:
         self.history_filter = tk.StringVar(value="All events")
         filter_box = ttk.Combobox(
             history_controls, textvariable=self.history_filter,
-            values=("All events", "Phase", "Final Stand", "Celestial Fight", "Level", "Difficulty", "Connection"),
+            values=("All events", "Phase", "Final Stand", "Celestial Fight", "Level", "Difficulty", "Connection", "Scenario"),
             state="readonly", width=16
         )
         filter_box.pack(side="left", padx=(6, 12))
@@ -252,7 +260,7 @@ class DetectorApp:
                         self.celestial_encounter_value.set(label.upper())
                         details = f'{label}: {value["details"]}'
                         self._record_event("Celestial Fight", f'{label} detected', details)
-                        self.sessions.on_event(f'{label} detected', details)
+                        self.sessions.on_celestial_encounter(value["encounter"], value["details"])
                 elif kind == "celestial_fight":
                     active = bool(value)
                     previous = getattr(self, "_celestial_fight_active", False)
@@ -263,7 +271,7 @@ class DetectorApp:
                     if active and not previous:
                         details = "Final dialogue detected: YOU SHALL WILT IN THIS DANCE WITH ME."
                         self._record_event("Celestial Fight", "Celestial Fight started", details)
-                        self.sessions.on_event("Celestial Fight started", details)
+                        self.sessions.on_celestial_fight(True, details)
                 elif kind == "celestial_fight_end":
                     self._celestial_fight_active = False
                     if value is None:
@@ -273,12 +281,13 @@ class DetectorApp:
                     if value is None:
                         self._celestial_fight_active = False
                         self.celestial_value.set("Not detected")
+                        self.sessions.on_celestial_fight(None, "Celestial state reset; fight end unconfirmed")
                     else:
                         self._celestial_fight_active = False
                         self.celestial_value.set("FIGHT ENDED")
                         details = f'{value["label"]}: {value["details"]}'
                         self._record_event("Celestial Fight", value["label"], details)
-                        self.sessions.on_event(value["label"], details)
+                        self.sessions.on_celestial_fight(False, details)
                 elif kind == "difficulty":
                     previous_difficulty = getattr(self, "_current_difficulty", None)
                     self._current_difficulty = value
@@ -315,6 +324,7 @@ class DetectorApp:
                 self._current_difficulty = None
                 self.difficulty_value.set("Not detected")
             if "celestial" in expired:
+                self.sessions.on_celestial_fight(None, "Celestial signal expired; fight end unconfirmed")
                 self._celestial_encounter = None
                 self._celestial_fight_active = False
                 self.celestial_encounter_value.set("Not detected")
@@ -433,6 +443,7 @@ class DetectorApp:
             f"Phase: {state.phase}   |   Final Stand: {'YES' if state.in_final_stand else 'NO'}   |   "
             f"Level: {state.level}   |   Difficulty: {getattr(self, '_current_difficulty', None) or '—'}   |   "
             f"Celestial: {self._celestial_encounter or '—'} / {'FIGHT' if self._celestial_fight_active else 'not fighting'}   |   "
+            f"Scenario: {self.scenario_value.get()}   |   "
             f"Confidence: {self.engine.confidence_summary()}   |   "
             f"Log lines processed: {monitor.lines_processed}   |   Backlog: {monitor.pending_lines}   |   Poll: {self.log_monitor.poll_seconds:.2f}s"
         )
@@ -547,8 +558,6 @@ class DetectorApp:
         self.scenario_music_status.set(f"Scenario music: {message}")
 
     def _update_scenario_music(self):
-        if self.scenario_music is None:
-            return
         phase = self.engine.state.phase
         if phase not in PHASES:
             phase = None
@@ -558,15 +567,35 @@ class DetectorApp:
             current_level = int(level_text.removeprefix("Level "))
         except (TypeError, ValueError):
             current_level = None
-        self.scenario_music.update(
-            self.engine.state.in_final_stand,
-            difficulty,
-            phase,
+        snapshot, changed_fields = self.scenario_engine.evaluate(
             connected=self._active_session_id is not None,
+            phase=phase,
             level=current_level,
-            encounter=self._celestial_encounter,
-            fight=self._celestial_fight_active,
+            difficulty=difficulty,
+            final_stand=self.engine.state.in_final_stand,
+            celestial_encounter=self._celestial_encounter,
+            celestial_fight=self._celestial_fight_active,
         )
+        self._scenario_snapshot = snapshot
+        self.scenario_value.set(snapshot.label)
+        if changed_fields:
+            previous = self.scenario_engine.current
+            self._append_debug_entry({
+                "category": "State",
+                "message": "Combined scenario changed: " + ", ".join(changed_fields),
+                "line": snapshot.label,
+            })
+            self._record_event("Scenario", "Combined scenario changed", snapshot.label)
+        if self.scenario_music is not None:
+            self.scenario_music.update(
+                self.engine.state.in_final_stand,
+                difficulty,
+                phase,
+                connected=self._active_session_id is not None,
+                level=current_level,
+                encounter=self._celestial_encounter,
+                fight=self._celestial_fight_active,
+            )
 
     def open_music_rules(self):
         window = tk.Toplevel(self.root)
@@ -882,8 +911,11 @@ class DetectorApp:
                 f"Ended: {item.get('ended_at') or 'Still active'}",
                 f"Start level: {item.get('start_level', '—')}",
                 f"End level: {item.get('end_level', '—')}",
+                f"Observed level range: {item.get('min_level', item.get('start_level', '—'))}–{item.get('max_level', item.get('end_level', '—'))}",
                 f"Difficulty: {item.get('difficulty', '—')}",
                 f"Final Stand entries: {item.get('final_stand_entries', 0)}",
+                f"Celestial fights: {item.get('celestial_fight_count', 0)}",
+                f"Celestial fight time: {int(item.get('celestial_fight_seconds', 0))}s",
                 "",
                 "TIME IN PHASES",
             ]
@@ -898,6 +930,8 @@ class DetectorApp:
             lines.extend(f"  {entry.get('timestamp', '')[:19]}  {entry.get('value', '')}" for entry in item.get("difficulty_history", []))
             lines.extend(["", "LEVEL PROGRESSION"])
             lines.extend(f"  {entry.get('timestamp', '')[:19]}  Level {entry.get('value', '')}" for entry in item.get("level_history", []))
+            lines.extend(["", "CELESTIAL ENCOUNTERS"])
+            lines.extend(f"  {entry.get('timestamp', '')[:19]}  Encounter {entry.get('value', '')}: {entry.get('details', '')}" for entry in item.get("celestial_encounter_history", []))
             lines.extend(["", "SESSION EVENTS"])
             lines.extend(f"  {entry.get('timestamp', '')[:19]}  {entry.get('event', '')}: {entry.get('details', '')}" for entry in item.get("events", []))
             if item.get("end_reason"):
