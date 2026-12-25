@@ -634,6 +634,21 @@ class ScenarioMusicManager:
             self._record("resume", "Playback resumed")
             self._notify("Playback resumed")
 
+    def seek(self, position_ms: int) -> None:
+        if isinstance(position_ms, bool):
+            raise ValueError("Position must be a non-negative integer.")
+        try:
+            position_ms = int(position_ms)
+        except (TypeError, ValueError):
+            raise ValueError("Position must be a non-negative integer.") from None
+        if position_ms < 0:
+            raise ValueError("Position must be a non-negative integer.")
+        with self._lock:
+            action = getattr(self.player, "seek", None)
+            if not callable(action):
+                raise MusicPlaybackError("Seeking is not supported by the active audio player.")
+            action(position_ms)
+
     def set_volume(self, value: int) -> None:
         value = WindowsMciPlayer._clamp_volume(value)
         with self._lock:
