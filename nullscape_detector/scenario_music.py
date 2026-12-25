@@ -11,6 +11,7 @@ import subprocess
 from typing import Callable, Protocol
 
 from .config import PHASES
+from .log_parser import parse_level_value
 
 
 class AudioPlayer(Protocol):
@@ -373,12 +374,22 @@ class ScenarioMusicManager:
         if rule.get("phase", "any") != "any":
             checks.append((f"Phase = {rule['phase']}", phase == rule["phase"]))
         if rule.get("min_level") is not None or rule.get("max_level") is not None:
-            ok = level is not None
-            if rule.get("min_level") is not None:
-                ok = ok and level >= rule["min_level"]
-            if rule.get("max_level") is not None:
-                ok = ok and level <= rule["max_level"]
-            checks.append(("Level range", bool(ok)))
+            detected_level = parse_level_value(level)
+            minimum = rule.get("min_level")
+            maximum = rule.get("max_level")
+            if minimum is not None and maximum is not None:
+                required = f"{minimum}–{maximum}"
+            elif minimum is not None:
+                required = f"{minimum}+"
+            else:
+                required = f"up to {maximum}"
+            if detected_level is None:
+                detail = f"Level range (level unknown; required {required})"
+                ok = False
+            else:
+                detail = f"Level range (detected {detected_level}; required {required})"
+                ok = (minimum is None or detected_level >= minimum) and (maximum is None or detected_level <= maximum)
+            checks.append((detail, bool(ok)))
         if rule.get("celestial_encounter") is not None:
             checks.append((f"Celestial encounter = {rule['celestial_encounter']}", encounter == rule["celestial_encounter"]))
         if rule.get("celestial_fight", "any") != "any":
