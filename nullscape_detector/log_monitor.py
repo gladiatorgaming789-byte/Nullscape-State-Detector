@@ -124,6 +124,7 @@ class RobloxLogMonitor:
             self.callback("celestial_stage", {
                 "kind": "encounter", "encounter": tracker.encounter,
                 "label": f"Encounter {tracker.encounter}",
+                "details": "Restored from existing log",
             })
         if self.status.celestial_fight:
             self.callback("celestial_fight", True)
