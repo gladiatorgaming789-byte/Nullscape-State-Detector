@@ -105,8 +105,11 @@ class RobloxLogMonitor:
         try:
             stat = path.stat()
             self._identity = (stat.st_dev, stat.st_ino)
+            # Ignore existing contents: they may describe earlier rounds or
+            # encounters and must not be replayed as live detections.
+            self._offset = stat.st_size
             self.status.path = str(path)
-            self.status.message = "Connected; reading active session log"
+            self.status.message = "Connected; waiting for new log output"
             self._emit_status()
         except OSError:
             self._identity = None
