@@ -5,7 +5,7 @@ import json
 import re
 
 _CREATOR_OUTPUT_RE = re.compile(r"(?<![A-Za-z0-9_])\[FLog::CreatorOutput\]\s*(.*)$")
-_LEVEL_RE = re.compile(r"^Level\s+(\d+)$", re.IGNORECASE)
+_LEVEL_RE = re.compile(r"^\s*(?:Level\s*[:#]?\s*)?(\d+)\s*$", re.IGNORECASE)
 _DIFFICULTY_RE = re.compile(r"^Nullscape\s*-\s*(.+?)\s+Multiplayer$", re.IGNORECASE)
 _BLOXSTRAP_MARKER = "[BloxstrapRPC]"
 CELESTIAL_FIGHT_START_LINE = "YOU SHALL WILT IN THIS DANCE WITH ME."
@@ -63,13 +63,26 @@ def _parse_bloxstrap_data(line: str) -> dict | None:
     return data if isinstance(data, dict) else None
 
 
+def parse_level_value(value: object) -> int | None:
+    """Normalize level values from state labels, raw numbers, or RPC text."""
+    if isinstance(value, bool) or value is None:
+        return None
+    if isinstance(value, int):
+        return value if value > 0 else None
+    if isinstance(value, str):
+        match = _LEVEL_RE.fullmatch(value)
+        if match:
+            level = int(match.group(1))
+            return level if level > 0 else None
+    return None
+
+
 def parse_bloxstrap_level(line: str) -> int | None:
     data = _parse_bloxstrap_data(line)
     state = data.get("state") if data else None
     if not isinstance(state, str):
         return None
-    match = _LEVEL_RE.fullmatch(state.strip())
-    return int(match.group(1)) if match else None
+    return parse_level_value(state)
 
 
 def parse_bloxstrap_difficulty(line: str) -> str | None:
