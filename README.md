@@ -161,3 +161,8 @@ The dashboard now arranges the six live detection values in a balanced three-col
 The gameplay phase defaults to **Lobby** whenever no recognized gameplay phase is currently detected, including before calibration, while a pixel sample is unmatched, and after the pixel signal becomes stale. Lobby is a fallback state, not a pixel color that needs calibration.
 
 Music rules set to **Any** gameplay phase exclude Lobby by default. Enable **Include Lobby when phase is Any** to let that rule match in the lobby, or choose **Lobby** as the explicit phase. The Lobby exclusion is absolute even when a rule uses ANY condition logic.
+
+
+### Collapse timestamp for music rules
+
+A music rule can optionally define a **Collapse timestamp** in `mm:ss` format (for example, `02:15`). With this setting enabled, the track loops from the beginning up to that timestamp during Regular Round. When Collapse begins, playback seeks to the timestamp and loops the remainder of the track, returning to the timestamp at the end. Leave the field blank to use the rule's normal loop setting. The timestamp must be earlier than the track duration.

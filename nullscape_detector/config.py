@@ -96,6 +96,10 @@ def validate_config(raw: Any) -> dict[str, Any]:
                 max_level = None
             if min_level is not None and max_level is not None and min_level > max_level:
                 min_level, max_level = None, None
+            collapse_time_ms = item.get("collapse_time_ms")
+            if (isinstance(collapse_time_ms, bool) or not isinstance(collapse_time_ms, int)
+                    or not 1000 <= collapse_time_ms <= 86_399_000):
+                collapse_time_ms = None
             encounter = item.get("celestial_encounter")
             if type(encounter) is not int or encounter not in range(1, 6):
                 encounter = None
@@ -147,6 +151,7 @@ def validate_config(raw: Any) -> dict[str, Any]:
                 "difficulty": difficulty,
                 "min_level": min_level,
                 "max_level": max_level,
+                "collapse_time_ms": collapse_time_ms,
                 "phase": phase,
                 "include_lobby": item.get("include_lobby") is True,
                 "stop_on_exit": item.get("stop_on_exit") is not False,

@@ -1050,6 +1050,9 @@ class DetectorApp:
                             variable=loop_var).grid(row=9, column=1, sticky="w", pady=5)
             ttk.Checkbutton(body, text="Stop this track when the scenario no longer matches",
                             variable=stop_var).grid(row=10, column=1, sticky="w", pady=5)
+            collapse_time_var = tk.StringVar(value=(f'{rule["collapse_time_ms"] // 60000}:{(rule["collapse_time_ms"] // 1000) % 60:02}' if isinstance(rule.get("collapse_time_ms"), int) else ""))
+            ttk.Label(body, text="Collapse timestamp (mm:ss; blank = disabled)").grid(row=11, column=0, sticky="w", pady=5)
+            ttk.Entry(body, textvariable=collapse_time_var, width=12).grid(row=11, column=1, sticky="w", pady=5)
             ttk.Label(body, text="Celestial encounter").grid(row=12, column=0, sticky="w", pady=5)
             ttk.Combobox(body, textvariable=encounter_var, state="readonly",
                          values=("Any", "1", "2", "3", "4", "5")).grid(row=12, column=1, sticky="ew", pady=5)
@@ -1098,6 +1101,22 @@ class DetectorApp:
                 except ValueError:
                     messagebox.showerror("Invalid priority", "Priority must be a whole number from -1000 to 1000.", parent=dialog)
                     return
+                collapse_raw = collapse_time_var.get().strip()
+                collapse_time_ms = None
+                if collapse_raw:
+                    try:
+                        parts = collapse_raw.split(":")
+                        if len(parts) != 2 or not all(part.isdigit() for part in parts):
+                            raise ValueError
+                        minutes, seconds = map(int, parts)
+                        if seconds > 59:
+                            raise ValueError
+                        collapse_time_ms = (minutes * 60 + seconds) * 1000
+                        if not 1000 <= collapse_time_ms <= 86_399_000:
+                            raise ValueError
+                    except ValueError:
+                        messagebox.showerror("Invalid collapse timestamp", "Use mm:ss (for example 02:15), with seconds from 00 to 59. Leave blank to disable.", parent=dialog)
+                        return
                 excluded_difficulty = exclude_difficulty_var.get().strip()
                 if len(excluded_difficulty) > 80:
                     messagebox.showerror("Invalid exclusion", "Excluded difficulty must be 80 characters or fewer.", parent=dialog)
@@ -1123,6 +1142,7 @@ class DetectorApp:
                     "difficulty": difficulty,
                     "min_level": minimum,
                     "max_level": maximum,
+                    "collapse_time_ms": collapse_time_ms,
                     "phase": phase_var.get() if phase_var.get() in ("any", LOBBY_PHASE) + PHASES else "any",
                     "include_lobby": bool(include_lobby_var.get()),
                     "stop_on_exit": bool(stop_var.get()),
@@ -1185,7 +1205,7 @@ class DetectorApp:
             if self.scenario_music is None:
                 messagebox.showinfo("Test music rule", "Rule testing is available when the music engine is initialized.", parent=window)
                 return
-            current_level = parse_level_value(self.engine.state.level)
+            current_level = self.engine.state.level_number
             details = self.scenario_music.explain(
                 self._active_session_id is not None, self.engine.state.in_final_stand,
                 getattr(self, "_current_difficulty", None),
@@ -1197,6 +1217,7 @@ class DetectorApp:
                 return
             item = details[0]
             lines = [f"Rule: {item['name']}", f"Priority: {item['priority']}",
+                     f"Current level: {self.engine.state.level} (normalized: {current_level if current_level is not None else 'unknown'})",
                      f"Result: {'MATCH' if item['matched'] else 'NO MATCH'}", "", "Satisfied:"]
             lines.extend(["  • " + x for x in item["passed"]] or ["  None"])
             lines.extend(["", "Not satisfied / blocked:"])

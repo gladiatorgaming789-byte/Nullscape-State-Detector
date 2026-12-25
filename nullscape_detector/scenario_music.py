@@ -352,6 +352,10 @@ class ScenarioMusicManager:
         self._retry_count = 0
         self._retry_rule = None
         self._last_health_check = 0.0
+        self._segment_rule_id = None
+        self._segment_phase = None
+        self._segment_start_ms = 0
+        self._segment_end_ms = None
 
     @property
     def playing_rule_id(self):
@@ -454,6 +458,47 @@ class ScenarioMusicManager:
                            "failed": failed, "order": order})
         return result
 
+    def _set_collapse_segment(self, rule, phase, seek_to_start=False):
+        marker = rule.get("collapse_time_ms") if rule else None
+        if isinstance(marker, bool) or not isinstance(marker, int) or marker < 1000 or phase not in ("Regular Round", "Collapse"):
+            self._segment_rule_id = None
+            self._segment_phase = None
+            self._segment_start_ms = 0
+            self._segment_end_ms = None
+            return
+        duration_reader = getattr(self.player, "duration_ms", None)
+        duration = duration_reader() if callable(duration_reader) else None
+        if isinstance(duration, int) and duration > 0 and marker >= duration:
+            self._segment_rule_id = None
+            self._segment_phase = None
+            self._segment_start_ms = 0
+            self._segment_end_ms = None
+            self._notify(f'Collapse timestamp for "{rule.get("name", "track")}" must be before the track ends')
+            return
+        self._segment_rule_id = str(rule.get("id"))
+        self._segment_phase = phase
+        self._segment_start_ms = marker if phase == "Collapse" else 0
+        self._segment_end_ms = duration if phase == "Collapse" else marker
+        if seek_to_start:
+            seeker = getattr(self.player, "seek", None)
+            if callable(seeker):
+                seeker(self._segment_start_ms)
+
+    def _maintain_collapse_segment(self):
+        if not self._segment_rule_id or self._segment_rule_id != self._playing_rule_id or self._segment_end_ms is None:
+            return
+        reader = getattr(self.player, "position_ms", None)
+        seeker = getattr(self.player, "seek", None)
+        if not callable(reader) or not callable(seeker):
+            return
+        position = reader()
+        if not isinstance(position, int) or isinstance(position, bool):
+            return
+        if self._segment_phase == "Regular Round" and position >= self._segment_end_ms:
+            seeker(0)
+        elif self._segment_phase == "Collapse" and position >= self._segment_end_ms - 80:
+            seeker(self._segment_start_ms)
+
     def set_rules(self, rules):
         with self._lock:
             try:
@@ -471,6 +516,10 @@ class ScenarioMusicManager:
             self._retry_count = 0
             self.playback_state = "Stopped"
             self._saved_positions_ms.clear()
+            self._segment_rule_id = None
+            self._segment_phase = None
+            self._segment_start_ms = 0
+            self._segment_end_ms = None
             self._record("rules", "Music rules updated")
             self._notify("Rules updated · waiting for a matching scenario")
 
@@ -501,6 +550,8 @@ class ScenarioMusicManager:
                 self._notify(message)
             self._last_conflict_ids = conflict_ids
             if next_id == self._matched_rule_id:
+                if match is not None and match.get("collapse_time_ms") is not None and phase != self._segment_phase:
+                    self._set_collapse_segment(match, phase, seek_to_start=True)
                 return
             previous = next((r for r in self.rules if str(r.get("id")) == self._matched_rule_id), None)
             # Save the outgoing track position before replacing the single MCI stream.
@@ -518,10 +569,13 @@ class ScenarioMusicManager:
             self._matched_rule_id = next_id
             if match is not None:
                 try:
-                    self.player.play(str(match["audio_path"]), loop=bool(match.get("loop", True)))
+                    has_marker = isinstance(match.get("collapse_time_ms"), int) and not isinstance(match.get("collapse_time_ms"), bool)
+                    self.player.play(str(match["audio_path"]), loop=True if has_marker else bool(match.get("loop", True)))
                     resume_position = self._saved_positions_ms.pop(next_id, None)
                     seeker = getattr(self.player, "seek", None)
-                    if resume_position is not None and resume_position > 0 and callable(seeker):
+                    if has_marker:
+                        self._set_collapse_segment(match, phase, seek_to_start=True)
+                    elif resume_position is not None and resume_position > 0 and callable(seeker):
                         seeker(resume_position)
                 except Exception as exc:
                     self._playing_rule_id = None
@@ -579,6 +633,12 @@ class ScenarioMusicManager:
                 self._record("recovery", "Playback recovered", self._playing_rule_id)
                 self._notify("Playback recovered")
                 return
+            if self._playing_rule_id and self.playback_state == "Playing":
+                try:
+                    self._maintain_collapse_segment()
+                except Exception as exc:
+                    self._record("error", f"Collapse segment loop failed: {exc}", self._playing_rule_id)
+                    self._notify(f"Collapse segment loop failed: {exc}")
             mode = getattr(self.player, "playback_mode", None)
             if not self._playing_rule_id or not callable(mode) or self.playback_state != "Playing":
                 return
@@ -689,6 +749,10 @@ class ScenarioMusicManager:
                 self._retry_rule = None
                 self.playback_state = "Stopped"
                 self._manual_stop_signature = self._last_signature
+                self._segment_rule_id = None
+                self._segment_phase = None
+                self._segment_start_ms = 0
+                self._segment_end_ms = None
                 self._record("stop", "Playback stopped manually")
                 self._notify("Playback stopped manually")
 

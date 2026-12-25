@@ -2,6 +2,7 @@ import unittest
 
 from nullscape_detector.scenario_music import ScenarioMusicManager
 from nullscape_detector.log_parser import parse_level_value
+from nullscape_detector.state_engine import StateEngine
 
 
 class FakePlayer:
@@ -9,6 +10,19 @@ class FakePlayer:
         self.played = []
         self.loops = []
         self.stops = 0
+        self.position = 0
+        self.duration = 180_000
+        self.seeks = []
+
+    def position_ms(self):
+        return self.position
+
+    def duration_ms(self):
+        return self.duration
+
+    def seek(self, position):
+        self.position = position
+        self.seeks.append(position)
 
     def play(self, path, loop=True):
         self.played.append(path)
@@ -36,6 +50,32 @@ def rule(rule_id="extreme-final", **overrides):
 
 
 class ScenarioMusicTests(unittest.TestCase):
+    def test_state_engine_exposes_normalized_shared_level(self):
+        engine = StateEngine()
+        engine.update_level(28)
+        self.assertEqual(engine.state.level, "Level 28")
+        self.assertEqual(engine.state.level_number, 28)
+        engine.update_level(None)
+        self.assertIsNone(engine.state.level_number)
+        engine.update_level(28)
+        engine.expire_stale(now=engine.state.level_updated + 601)
+        self.assertIsNone(engine.state.level_number)
+
+    def test_collapse_timestamp_loops_regular_intro_and_collapse_tail(self):
+        player = FakePlayer()
+        configured = rule(collapse_time_ms=45_000)
+        manager = ScenarioMusicManager([configured], player)
+        manager.update(True, "Extreme", "Regular Round")
+        self.assertEqual(player.seeks[-1], 0)
+        player.position = 45_100
+        manager.tick(now=1)
+        self.assertEqual(player.seeks[-1], 0)
+        manager.update(True, "Extreme", "Collapse")
+        self.assertEqual(player.seeks[-1], 45_000)
+        player.position = 179_950
+        manager.tick(now=2)
+        self.assertEqual(player.seeks[-1], 45_000)
+
     def test_plays_only_when_all_conditions_match_and_stops_on_exit(self):
         player = FakePlayer()
         manager = ScenarioMusicManager([rule()], player)

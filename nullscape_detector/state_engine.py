@@ -3,7 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 import time
 
-from .log_parser import MusicMatch
+from .log_parser import MusicMatch, parse_level_value
 from .pixel_detector import PixelReading
 
 
@@ -12,6 +12,7 @@ class CombinedState:
     phase: str = "Lobby"
     music: str = "No Final Stand identifier detected"
     level: str = "No level detected"
+    level_number: int | None = None
     in_final_stand: bool = False
     pixel_updated: float | None = None
     log_updated: float | None = None
@@ -74,9 +75,11 @@ class StateEngine:
         return self.state
 
     def update_level(self, level: int | None) -> CombinedState:
+        level = parse_level_value(level)
         previous_level = self.state.level
         next_level = f"Level {level}" if level is not None else "No level detected"
         if next_level == previous_level:
+            self.state.level_number = level
             if level is None and self.state.in_final_stand:
                 self.state.in_final_stand = False
                 self.state.music = "No Final Stand identifier detected"
@@ -101,6 +104,7 @@ class StateEngine:
             reason = f"Initial level detected: {next_level}"
 
         self.state.level = next_level
+        self.state.level_number = level
         self.state.level_updated = time.time() if level is not None else None
         self._transition(reason)
         return self.state
@@ -193,6 +197,7 @@ class StateEngine:
         level_age = self.confidence("level", current)["age_seconds"]
         if level_age is not None and level_age > self.STALE_AFTER_SECONDS["level"]:
             self.state.level = "No level detected"
+            self.state.level_number = None
             self.state.level_updated = None
             expired.append("level")
             self._transition("Level signal expired; level-bound rules now require fresh telemetry")
@@ -219,6 +224,7 @@ class StateEngine:
         self.state.in_final_stand = False
         self.state.music = "No Final Stand identifier detected"
         self.state.level = "No level detected"
+        self.state.level_number = None
         self.state.log_updated = None
         self.state.level_updated = None
         self.state.difficulty = None
