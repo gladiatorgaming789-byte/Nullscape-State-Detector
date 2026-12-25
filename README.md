@@ -56,7 +56,17 @@ The app also parses BloxstrapRPC messages in CreatorOutput, for example:
 
 Only a valid `SetRichPresence` JSON message is accepted. The level parser requires `data.state` to match `Level N`; the difficulty parser requires `data.details` to match `Nullscape - <difficulty> Multiplayer` (case-insensitive). Malformed JSON, unrelated RPC commands, other log categories, and non-level presence states are ignored. The GUI shows the latest level separately and clears it when the active Roblox log session changes. Repeated updates for the same level do not generate duplicate level events.
 
-The monitor detects same-path log replacement and truncation as new sessions, retries temporary file-access failures, and reports a quiet log without incorrectly declaring Roblox disconnected. Quiet output alone is not treated as proof of disconnection. The app checks the standard Roblox log directories under `%LOCALAPPDATA%\Roblox\logs` and `%USERPROFILE%\AppData\Local\Roblox\logs`, selects the most recently modified log, and tails appended lines.
+The monitor detects same-path log replacement and truncation as new sessions, retries temporary file-access failures, and reports a quiet log without incorrectly declaring Roblox disconnected. Quiet output alone is not treated as proof of disconnection. Each valid repeated level/difficulty RPC refreshes that signal's freshness without creating duplicate transition events. Log reads are bounded to 256 KiB and ten complete lines per live poll so large bursts do not monopolize the monitor thread.
+
+### Detection confidence and stale-state handling
+
+The debugger reports a freshness confidence for pixel, Final Stand marker, level, difficulty, and Celestial signals. Confidence is **High**, **Medium**, **Low**, or **Unknown** and is based on the age of the latest valid observation; it is a freshness estimate, not a probability that the game state is correct. Pixel state expires after 5 seconds without a sample. Level, difficulty, and Celestial state expire after 10 minutes without a confirming observation. Final Stand remains active until an explicit level transition or log-session reset because its marker is an event, not a continuously emitted heartbeat. Repeated BloxstrapRPC level/difficulty messages refresh freshness without generating duplicate UI events.
+
+A new Roblox log identity starts a clean detection session. Session identity is visible in the internal state and log-derived values are reset between sessions. When one log line contains both a new level and a Final Stand identifier, the level transition takes priority and the conflicting marker is ignored and recorded in the diagnostic trace.
+
+### Recorded-log replay
+
+Use the **Replay log** button to select a saved Roblox log or text file. Replay runs in a separate worker with an isolated monitor, uses the same parser and event-priority pipeline as live detection, and writes results only to the Debug console. It does not change the active Roblox session, playback rules, or source file. Replay files are limited to 64 MiB; an unterminated final line is reported and not treated as a complete log record. The app checks the standard Roblox log directories under `%LOCALAPPDATA%\Roblox\logs` and `%USERPROFILE%\AppData\Local\Roblox\logs`, selects the most recently modified log, and tails appended lines.
 
 If Roblox is installed in a non-standard configuration, use **Settings → Add log folder**. The app does not modify Roblox files.
 
