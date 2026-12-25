@@ -86,6 +86,9 @@ class DetectorApp:
 
         top = ttk.Frame(outer)
         top.pack(fill="x", pady=(0, 10))
+        for column in range(3):
+            top.columnconfigure(column, weight=1, uniform="status")
+        self._status_card_count = 0
         self.phase_value = self._status_card(top, "GAMEPLAY PHASE", "Waiting for pixel signal")
         self.music_value = self._status_card(top, "FINAL STAND MUSIC", "No identifier detected")
         self.level_value = self._status_card(top, "ROBLOX LEVEL", "No level detected")
@@ -127,18 +130,24 @@ class DetectorApp:
         ttk.Button(controls, text="Save configuration", command=self.save).pack(side="left")
         ttk.Button(controls, text="Gameplay sessions", command=self.open_sessions).pack(side="left", padx=8)
         ttk.Button(controls, text="Music rules", command=self.open_music_rules).pack(side="left")
-        ttk.Label(logs, textvariable=self.scenario_music_status, foreground="#555").pack(anchor="w", pady=(8, 0))
+        music_frame = ttk.LabelFrame(outer, text="Music playback", padding=12)
+        music_frame.pack(fill="x", pady=6)
         self.playback_indicator = tk.StringVar(value="Stopped")
-        ttk.Label(logs, textvariable=self.playback_indicator).pack(anchor="w")
-        music_controls = ttk.Frame(logs)
-        music_controls.pack(anchor="w", pady=(7, 0))
+        ttk.Label(music_frame, textvariable=self.playback_indicator,
+                  font=("Segoe UI", 10, "bold")).pack(anchor="w")
+        ttk.Label(music_frame, textvariable=self.scenario_music_status,
+                  style="Muted.TLabel").pack(anchor="w", pady=(3, 0))
+        music_controls = ttk.Frame(music_frame)
+        music_controls.pack(fill="x", pady=(9, 0))
         ttk.Button(music_controls, text="Pause music", command=self.pause_music).pack(side="left")
         ttk.Button(music_controls, text="Resume music", command=self.resume_music).pack(side="left", padx=6)
         ttk.Button(music_controls, text="Stop music", command=self.stop_music).pack(side="left")
-        ttk.Label(music_controls, text="Auto").pack(side="left", padx=(14, 5))
-        self.music_volume = tk.IntVar(value=700)
-        ttk.Scale(music_controls, from_=0, to=1000, variable=self.music_volume,
-                  command=self._change_music_volume, length=110).pack(side="left")
+        ttk.Label(music_controls, text="Auto volume").pack(side="left", padx=(14, 5))
+        self.music_volume = tk.IntVar(value=70)
+        self.music_volume_label = tk.StringVar(value="70%")
+        ttk.Scale(music_controls, from_=0, to=100, variable=self.music_volume,
+                  command=self._change_music_volume, length=125).pack(side="left")
+        ttk.Label(music_controls, textvariable=self.music_volume_label, width=4).pack(side="left")
         ttk.Label(music_controls, text="Fade ms").pack(side="left", padx=(10, 5))
         self.fade_duration = tk.StringVar(value="1200")
         fade_input = ttk.Spinbox(music_controls, from_=0, to=5000, increment=100, width=6,
@@ -147,9 +156,11 @@ class DetectorApp:
         fade_input.bind("<Return>", self._change_fade_duration)
         fade_input.bind("<FocusOut>", self._change_fade_duration)
         ttk.Label(music_controls, text="Preview").pack(side="left", padx=(10, 5))
-        self.preview_volume = tk.IntVar(value=500)
-        ttk.Scale(music_controls, from_=0, to=1000, variable=self.preview_volume,
-                  command=self._change_preview_volume, length=110).pack(side="left")
+        self.preview_volume = tk.IntVar(value=50)
+        self.preview_volume_label = tk.StringVar(value="50%")
+        ttk.Scale(music_controls, from_=0, to=100, variable=self.preview_volume,
+                  command=self._change_preview_volume, length=125).pack(side="left")
+        ttk.Label(music_controls, textvariable=self.preview_volume_label, width=4).pack(side="left")
         history_frame = ttk.LabelFrame(outer, text="Gameplay event timeline", padding=10)
         history_frame.pack(fill="both", expand=True, pady=(6, 0))
         history_controls = ttk.Frame(history_frame)
@@ -251,10 +262,15 @@ class DetectorApp:
         self.root.bind("<Control-Shift-D>", lambda _event: self.open_debug_console())
 
     def _status_card(self, parent, title, initial):
-        frame = ttk.LabelFrame(parent, text=title, padding=12)
-        frame.pack(side="left", fill="both", expand=True, padx=(0, 8))
+        index = self._status_card_count
+        self._status_card_count += 1
+        frame = ttk.LabelFrame(parent, text=title, padding=10)
+        frame.grid(row=index // 3, column=index % 3, sticky="nsew",
+                   padx=(0 if index % 3 == 0 else 5, 0 if index % 3 == 2 else 5),
+                   pady=(0, 5 if index < 3 else 0))
         value = tk.StringVar(value=initial)
-        ttk.Label(frame, textvariable=value, font=("Segoe UI", 13, "bold"), wraplength=320).pack(anchor="w")
+        ttk.Label(frame, textvariable=value, font=("Segoe UI", 12, "bold"),
+                  wraplength=260).pack(anchor="w", fill="x")
         return value
 
     def _post(self, kind, value):
@@ -664,18 +680,20 @@ class DetectorApp:
             self.scenario_music.set_fade_ms(value)
 
     def _change_music_volume(self, value):
+        self.music_volume_label.set(f"{round(float(value))}%")
         if self.scenario_music is None:
             return
         try:
-            self.scenario_music.set_volume(round(float(value)))
+            self.scenario_music.set_volume(round(float(value) * 10))
         except (MusicPlaybackError, ValueError) as exc:
             self._set_music_rule_status(f"Volume control failed: {exc}")
 
     def _change_preview_volume(self, value):
+        self.preview_volume_label.set(f"{round(float(value))}%")
         if self.scenario_music is None:
             return
         try:
-            self.scenario_music.set_preview_volume(round(float(value)))
+            self.scenario_music.set_preview_volume(round(float(value) * 10))
         except (MusicPlaybackError, ValueError) as exc:
             self._set_music_rule_status(f"Preview volume control failed: {exc}")
 
