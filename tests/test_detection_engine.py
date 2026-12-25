@@ -76,10 +76,10 @@ class ConfidenceTests(unittest.TestCase):
 
 
 class BoundedMonitorTests(unittest.TestCase):
-    def test_each_poll_reads_bounded_bytes_and_processes_at_most_ten_lines(self):
+    def test_each_poll_reads_bounded_text_and_processes_at_most_ten_lines(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "Player.log"
-            path.write_text(("[FLog::CreatorOutput] harmless output\\n") * 200, encoding="utf-8")
+            path.write_text(("[FLog::CreatorOutput] harmless output\n") * 200, encoding="utf-8")
             events = []
             monitor = RobloxLogMonitor([directory], lambda kind, value: events.append((kind, value)))
             monitor.MAX_CHARS_PER_POLL = 1024
