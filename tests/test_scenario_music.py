@@ -217,6 +217,20 @@ class ScenarioMusicTests(unittest.TestCase):
         self.assertEqual(player.resumes, 1)
         self.assertEqual(player.volumes, [1000])
 
+    def test_shutdown_uses_immediate_player_shutdown_when_available(self):
+        class ShutdownPlayer(FakePlayer):
+            def __init__(self):
+                super().__init__()
+                self.shutdowns = 0
+            def shutdown(self):
+                self.shutdowns += 1
+
+        player = ShutdownPlayer()
+        manager = ScenarioMusicManager([], player)
+        manager.shutdown()
+        self.assertEqual(player.shutdowns, 1)
+        self.assertEqual(manager.history[-1]["event"], "shutdown")
+
     def test_manual_stop_suppresses_same_scenario_until_scenario_changes(self):
         player = FakePlayer()
         manager = ScenarioMusicManager([rule()], player)
