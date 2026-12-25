@@ -1,6 +1,7 @@
 import unittest
 
 from nullscape_detector.scenario_music import ScenarioMusicManager
+from nullscape_detector.log_parser import parse_level_value
 
 
 class FakePlayer:
@@ -116,6 +117,12 @@ class ScenarioMusicTests(unittest.TestCase):
         self.assertEqual(len(player.played), 1)
         manager.update(True, "Extreme", None, level=46)
         self.assertEqual(player.stops, 1)
+
+    def test_parse_level_value_accepts_display_formats_and_rejects_invalid_values(self):
+        for value in (37, "37", "Level 37", " level: 37 ", "LEVEL #37"):
+            self.assertEqual(parse_level_value(value), 37)
+        for value in (None, True, 0, "Lobby", "Level unknown", "37x"):
+            self.assertIsNone(parse_level_value(value))
 
     def test_level_diagnostic_shows_detected_level_and_inclusive_range(self):
         player = FakePlayer()
