@@ -68,20 +68,21 @@ class DetectorApp:
         self._running = False
         self._last_pixel: PixelReading | None = None
         self._build_ui()
+        self._apply_theme()
+        self._bind_shortcuts()
         self.root.protocol("WM_DELETE_WINDOW", self.close)
         self.root.after(100, self._drain_events)
 
     def _build_ui(self):
-        style = ttk.Style(self.root)
-        try:
-            style.theme_use("vista")
-        except tk.TclError:
-            pass
         outer = ttk.Frame(self.root, padding=16)
         outer.pack(fill="both", expand=True)
-        ttk.Label(outer, text="Nullscape State Detector", font=("Segoe UI", 19, "bold")).pack(anchor="w")
+        header = ttk.Frame(outer)
+        header.pack(fill="x")
+        ttk.Label(header, text="Nullscape State Detector", font=("Segoe UI", 19, "bold")).pack(side="left")
+        self.theme_button = ttk.Button(header, text="Enable dark mode", command=self.toggle_theme)
+        self.theme_button.pack(side="right")
         ttk.Label(outer, text="Pixel phase detection + independent Roblox music-log detection",
-                  foreground="#555").pack(anchor="w", pady=(2, 14))
+                  style="Subtitle.TLabel").pack(anchor="w", pady=(2, 14))
 
         top = ttk.Frame(outer)
         top.pack(fill="x", pady=(0, 10))
@@ -181,7 +182,73 @@ class DetectorApp:
         history_scroll.pack(side="right", fill="y")
         self._render_event_history()
         ttk.Label(outer, text="Final Stand music is read from Roblox logs; it does not replace the pixel phase.",
-                  foreground="#555").pack(anchor="w", pady=(8, 0))
+                  style="Muted.TLabel").pack(anchor="w", pady=(8, 0))
+
+
+    def _apply_theme(self):
+        """Apply a consistent light or dark palette to all themed widgets."""
+        dark = self.config.get("theme", "light") == "dark"
+        palette = {
+            "bg": "#171a21" if dark else "#f3f5f8",
+            "surface": "#222733" if dark else "#ffffff",
+            "surface_alt": "#2b3240" if dark else "#e9eef5",
+            "fg": "#e8edf5" if dark else "#202938",
+            "muted": "#a6b0c0" if dark else "#5c6675",
+            "accent": "#68a9ff" if dark else "#1769c2",
+            "field": "#1b202a" if dark else "#ffffff",
+            "border": "#3a4352" if dark else "#cbd3df",
+            "selected": "#315b88" if dark else "#cfe4ff",
+        }
+        self._palette = palette
+        self.root.configure(background=palette["bg"])
+        style = ttk.Style(self.root)
+        try:
+            style.theme_use("clam")
+        except tk.TclError:
+            pass
+        style.configure(".", background=palette["bg"], foreground=palette["fg"],
+                        fieldbackground=palette["field"], bordercolor=palette["border"],
+                        focuscolor=palette["accent"], font=("Segoe UI", 9))
+        style.configure("TFrame", background=palette["bg"])
+        style.configure("TLabel", background=palette["bg"], foreground=palette["fg"])
+        style.configure("Subtitle.TLabel", foreground=palette["muted"])
+        style.configure("Muted.TLabel", foreground=palette["muted"])
+        style.configure("TLabelframe", background=palette["bg"], foreground=palette["fg"],
+                        bordercolor=palette["border"])
+        style.configure("TLabelframe.Label", background=palette["bg"], foreground=palette["fg"])
+        style.configure("TButton", background=palette["surface_alt"], foreground=palette["fg"],
+                        bordercolor=palette["border"], padding=(9, 5))
+        style.map("TButton", background=[("active", palette["accent"]), ("pressed", palette["accent"])],
+                  foreground=[("active", "#ffffff"), ("pressed", "#ffffff")])
+        style.configure("TEntry", fieldbackground=palette["field"], foreground=palette["fg"],
+                        insertcolor=palette["fg"], bordercolor=palette["border"])
+        style.configure("TCombobox", fieldbackground=palette["field"], foreground=palette["fg"],
+                        background=palette["surface_alt"], arrowcolor=palette["fg"])
+        style.map("TCombobox", fieldbackground=[("readonly", palette["field"])],
+                  foreground=[("readonly", palette["fg"])])
+        style.configure("TSpinbox", fieldbackground=palette["field"], foreground=palette["fg"],
+                        arrowcolor=palette["fg"])
+        style.configure("Horizontal.TScale", background=palette["bg"], troughcolor=palette["surface_alt"])
+        style.configure("Treeview", background=palette["surface"], fieldbackground=palette["surface"],
+                        foreground=palette["fg"], bordercolor=palette["border"], rowheight=25)
+        style.configure("Treeview.Heading", background=palette["surface_alt"], foreground=palette["fg"],
+                        relief="flat")
+        style.map("Treeview", background=[("selected", palette["selected"])],
+                  foreground=[("selected", palette["fg"])])
+        if hasattr(self, "theme_button"):
+            self.theme_button.configure(text="Enable light mode" if dark else "Enable dark mode")
+
+    def toggle_theme(self):
+        self.config["theme"] = "light" if self.config.get("theme") == "dark" else "dark"
+        self._apply_theme()
+        self.save(silent=True)
+
+    def _bind_shortcuts(self):
+        self.root.bind("<Control-s>", lambda _event: self.save())
+        self.root.bind("<F5>", lambda _event: self.toggle_detection())
+        self.root.bind("<Control-comma>", lambda _event: self.open_settings())
+        self.root.bind("<Control-Shift-d>", lambda _event: self.open_debug_console())
+        self.root.bind("<Control-Shift-D>", lambda _event: self.open_debug_console())
 
     def _status_card(self, parent, title, initial):
         frame = ttk.LabelFrame(parent, text=title, padding=12)
@@ -1295,6 +1362,14 @@ class DetectorApp:
         window.title("Settings")
         window.geometry("650x540")
         window.transient(self.root)
+        ttk.Label(window, text="Appearance", font=("Segoe UI", 11, "bold")).pack(anchor="w", padx=14, pady=(14, 4))
+        theme_var = tk.StringVar(value=self.config.get("theme", "light").title())
+        theme_row = ttk.Frame(window)
+        theme_row.pack(fill="x", padx=14)
+        ttk.Label(theme_row, text="Color theme", width=27).pack(side="left")
+        ttk.Combobox(theme_row, textvariable=theme_var, values=("Light", "Dark"),
+                     state="readonly", width=18).pack(side="left")
+
         ttk.Label(window, text="Roblox log folders", font=("Segoe UI", 11, "bold")).pack(anchor="w", padx=14, pady=(14, 4))
         listbox = tk.Listbox(window, height=7)
         listbox.pack(fill="x", padx=14)
@@ -1360,6 +1435,7 @@ class DetectorApp:
             except ValueError:
                 messagebox.showerror("Invalid tolerance", "Enter whole numbers from 0 to 100.", parent=window)
                 return
+            self.config["theme"] = "dark" if theme_var.get() == "Dark" else "light"
             self.config["audio_fallback"] = {
                 "Disabled": "disabled",
                 "VLC (minimized)": "vlc",
@@ -1372,6 +1448,7 @@ class DetectorApp:
                 self.pixel_monitor.update_config(self.config)
                 self.log_monitor.update_folders(self.config["log_folders"])
             self.save(silent=True)
+            self._apply_theme()
             window.destroy()
         ttk.Button(window, text="Apply and save", command=apply).pack(anchor="e", padx=14, pady=14)
 
