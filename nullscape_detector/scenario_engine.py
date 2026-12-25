@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from .config import PHASES
+from .config import LOBBY_PHASE, PHASES
 
 
 @dataclass(frozen=True)
@@ -22,7 +22,7 @@ class ScenarioSnapshot:
 class ScenarioEngine:
     """Build a stable, human-readable combined scenario from independent signals.
 
-    Missing values remain unknown; they are never converted into guessed defaults.
+    Gameplay phase defaults to Lobby until a known gameplay phase is detected.
     The key excludes timestamps so repeated telemetry does not create fake changes.
     """
 
@@ -55,7 +55,7 @@ class ScenarioEngine:
         celestial_fight: bool,
     ) -> tuple[ScenarioSnapshot, tuple[str, ...]]:
         connected = bool(connected)
-        phase = phase if phase in PHASES else None
+        phase = phase if phase in PHASES or phase == LOBBY_PHASE else LOBBY_PHASE
         level = level if type(level) is int and level > 0 else None
         difficulty = self._clean_difficulty(difficulty)
         final_stand = bool(final_stand)
