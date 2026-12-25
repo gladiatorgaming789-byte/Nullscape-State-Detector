@@ -159,7 +159,7 @@ class ScenarioMusicTests(unittest.TestCase):
         player = FakePlayer()
         configured = rule(match_mode="any", final_stand="yes", difficulty="Extreme")
         manager = ScenarioMusicManager([configured], player)
-        manager.update(True, "Casual", None, in_final_stand=True)
+        manager.update(True, "Casual", None)
         self.assertEqual(player.played, [configured["audio_path"]])
 
     def test_exclusion_blocks_otherwise_matching_rule(self):
