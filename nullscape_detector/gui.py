@@ -605,16 +605,18 @@ class DetectorApp:
         outer.pack(fill="both", expand=True)
         ttk.Label(
             outer,
-            text="Choose local MP3 or WAV files. The first enabled rule that matches the current game state plays.",
+            text="Rules use priority (higher wins). Conditions can require ALL or ANY selected values; exclusions always block a match.",
             wraplength=720,
         ).pack(anchor="w", pady=(0, 10))
-        columns = ("enabled", "scenario", "track")
+        columns = ("enabled", "priority", "scenario", "track")
         tree = ttk.Treeview(outer, columns=columns, show="headings", height=12)
         tree.heading("enabled", text="ENABLED")
+        tree.heading("priority", text="PRIORITY")
         tree.heading("scenario", text="SCENARIO")
         tree.heading("track", text="AUDIO FILE")
-        tree.column("enabled", width=75, stretch=False)
-        tree.column("scenario", width=300, stretch=True)
+        tree.column("enabled", width=65, stretch=False)
+        tree.column("priority", width=65, stretch=False)
+        tree.column("scenario", width=330, stretch=True)
         tree.column("track", width=300, stretch=True)
         tree.pack(fill="both", expand=True)
         def describe(rule):
@@ -640,13 +642,20 @@ class DetectorApp:
                     conditions.append(f"Level {minimum}+")
                 else:
                     conditions.append(f"Up to Level {maximum}")
-            return " + ".join(conditions) or "Any scenario"
+            mode = "ANY" if rule.get("match_mode") == "any" else "ALL"
+            excluded = rule.get("exclude_conditions", {})
+            if excluded.get("difficulty"):
+                conditions.append(f"Exclude difficulty: {excluded['difficulty']}")
+            if excluded.get("phase", "any") != "any":
+                conditions.append(f"Exclude phase: {excluded['phase']}")
+            return f"[{mode}] " + (" + ".join(conditions) or "Any scenario")
         def refresh(select_id=None):
             for row in tree.get_children():
                 tree.delete(row)
             for rule in self.config.get("music_rules", []):
                 tree.insert("", "end", iid=rule["id"], values=(
                     "Yes" if rule.get("enabled", True) else "No",
+                    rule.get("priority", 0),
                     describe(rule),
                     Path(rule.get("audio_path", "")).name,
                 ))
@@ -656,7 +665,8 @@ class DetectorApp:
             rule = dict(existing or {})
             dialog = tk.Toplevel(window)
             dialog.title("Edit music rule" if existing else "Add music rule")
-            dialog.geometry("620x580")
+            dialog.geometry("650x760")
+            dialog.minsize(610, 650)
             dialog.transient(window)
             dialog.grab_set()
             body = ttk.Frame(dialog, padding=14)
@@ -672,6 +682,11 @@ class DetectorApp:
             max_level_var = tk.StringVar(value="" if rule.get("max_level") is None else str(rule["max_level"]))
             encounter_var = tk.StringVar(value=str(rule.get("celestial_encounter") or "Any"))
             fight_var = tk.StringVar(value={"yes": "In fight", "no": "Not in fight"}.get(rule.get("celestial_fight"), "Any"))
+            priority_var = tk.StringVar(value=str(rule.get("priority", 0)))
+            match_mode_var = tk.StringVar(value=rule.get("match_mode", "all").upper())
+            exclusions = rule.get("exclude_conditions", {})
+            exclude_difficulty_var = tk.StringVar(value=exclusions.get("difficulty", ""))
+            exclude_phase_var = tk.StringVar(value=exclusions.get("phase", "any"))
             enabled_var = tk.BooleanVar(value=rule.get("enabled", True))
             stop_var = tk.BooleanVar(value=rule.get("stop_on_exit", True))
             loop_var = tk.BooleanVar(value=rule.get("loop", True))
@@ -715,6 +730,16 @@ class DetectorApp:
             ttk.Label(body, text="Celestial fight").grid(row=12, column=0, sticky="w", pady=5)
             ttk.Combobox(body, textvariable=fight_var, state="readonly",
                          values=("Any", "In fight", "Not in fight")).grid(row=12, column=1, sticky="ew", pady=5)
+            ttk.Label(body, text="Priority (-1000 to 1000)").grid(row=13, column=0, sticky="w", pady=5)
+            ttk.Entry(body, textvariable=priority_var).grid(row=13, column=1, sticky="ew", pady=5)
+            ttk.Label(body, text="Condition logic").grid(row=14, column=0, sticky="w", pady=5)
+            ttk.Combobox(body, textvariable=match_mode_var, state="readonly",
+                         values=("ALL", "ANY")).grid(row=14, column=1, sticky="ew", pady=5)
+            ttk.Label(body, text="Exclude difficulty (blank = none)").grid(row=15, column=0, sticky="w", pady=5)
+            ttk.Entry(body, textvariable=exclude_difficulty_var).grid(row=15, column=1, sticky="ew", pady=5)
+            ttk.Label(body, text="Exclude phase").grid(row=16, column=0, sticky="w", pady=5)
+            ttk.Combobox(body, textvariable=exclude_phase_var, state="readonly",
+                         values=("any",) + PHASES).grid(row=16, column=1, sticky="ew", pady=5)
             body.columnconfigure(1, weight=1)
             def save_rule():
                 name = name_var.get().strip()
@@ -740,6 +765,17 @@ class DetectorApp:
                 except ValueError:
                     messagebox.showerror("Invalid level range", "Enter positive whole numbers, or leave a bound blank.", parent=dialog)
                     return
+                try:
+                    priority = int(priority_var.get().strip() or "0")
+                    if not -1000 <= priority <= 1000:
+                        raise ValueError
+                except ValueError:
+                    messagebox.showerror("Invalid priority", "Priority must be a whole number from -1000 to 1000.", parent=dialog)
+                    return
+                excluded_difficulty = exclude_difficulty_var.get().strip()
+                if len(excluded_difficulty) > 80:
+                    messagebox.showerror("Invalid exclusion", "Excluded difficulty must be 80 characters or fewer.", parent=dialog)
+                    return
                 if self.scenario_music is None:
                     messagebox.showerror("Playback unavailable", "Scenario music playback requires Windows.", parent=dialog)
                     return
@@ -748,6 +784,12 @@ class DetectorApp:
                     "id": rule.get("id") or uuid.uuid4().hex,
                     "name": name,
                     "audio_path": audio_path,
+                    "priority": priority,
+                    "match_mode": match_mode_var.get().casefold(),
+                    "exclude_conditions": {
+                        "difficulty": excluded_difficulty,
+                        "phase": exclude_phase_var.get() if exclude_phase_var.get() in ("any",) + PHASES else "any",
+                    },
                     "enabled": bool(enabled_var.get()),
                     "final_stand": final_value,
                     "celestial_encounter": None if encounter_var.get() == "Any" else int(encounter_var.get()),
@@ -774,7 +816,7 @@ class DetectorApp:
                 self._update_scenario_music()
                 dialog.destroy()
             buttons = ttk.Frame(body)
-            buttons.grid(row=13, column=0, columnspan=2, sticky="e", pady=(14, 0))
+            buttons.grid(row=17, column=0, columnspan=2, sticky="e", pady=(14, 0))
             ttk.Button(buttons, text="Cancel", command=dialog.destroy).pack(side="right")
             ttk.Button(buttons, text="Save rule", command=save_rule).pack(side="right", padx=8)
         def selected_rule():
@@ -808,12 +850,58 @@ class DetectorApp:
             self.save(silent=True)
             refresh(rule["id"])
             self._update_scenario_music()
+        def explain_selected():
+            rule = selected_rule()
+            if not rule:
+                messagebox.showinfo("Test music rule", "Select a rule first.", parent=window)
+                return
+            if self.scenario_music is None:
+                messagebox.showinfo("Test music rule", "Rule testing is available when the music engine is initialized.", parent=window)
+                return
+            level_text = self.engine.state.level
+            try:
+                current_level = int(level_text.removeprefix("Level "))
+            except (TypeError, ValueError):
+                current_level = None
+            details = self.scenario_music.explain(
+                self._active_session_id is not None, self.engine.state.in_final_stand,
+                getattr(self, "_current_difficulty", None),
+                self.engine.state.phase if self.engine.state.phase in PHASES else None,
+                current_level, self._celestial_encounter, self._celestial_fight_active,
+                rule_id=rule["id"],
+            )
+            if not details:
+                return
+            item = details[0]
+            lines = [f"Rule: {item['name']}", f"Priority: {item['priority']}",
+                     f"Result: {'MATCH' if item['matched'] else 'NO MATCH'}", "", "Satisfied:"]
+            lines.extend(["  • " + x for x in item["passed"]] or ["  None"])
+            lines.extend(["", "Not satisfied / blocked:"])
+            lines.extend(["  • " + x for x in item["failed"]] or ["  None"])
+            messagebox.showinfo("Rule test", "\n".join(lines), parent=window)
+
+        def show_playback_history():
+            history_window = tk.Toplevel(window)
+            history_window.title("Music playback history")
+            history_window.geometry("720x380")
+            output = tk.Text(history_window, wrap="word", state="normal")
+            output.pack(fill="both", expand=True, padx=10, pady=10)
+            records = self.scenario_music.history if self.scenario_music else []
+            if not records:
+                output.insert("end", "No playback events recorded yet.")
+            else:
+                for item in reversed(records):
+                    output.insert("end", f"{item['timestamp']}  [{item['event'].upper()}] {item['message']}\n")
+            output.configure(state="disabled")
+
         buttons = ttk.Frame(outer)
         buttons.pack(fill="x", pady=(10, 0))
         ttk.Button(buttons, text="Add rule", command=add).pack(side="left")
         ttk.Button(buttons, text="Edit", command=edit).pack(side="left", padx=6)
         ttk.Button(buttons, text="Enable / disable", command=toggle_enabled).pack(side="left")
         ttk.Button(buttons, text="Remove", command=remove).pack(side="left", padx=6)
+        ttk.Button(buttons, text="Test selected", command=explain_selected).pack(side="left", padx=6)
+        ttk.Button(buttons, text="Playback history", command=show_playback_history).pack(side="left")
         ttk.Button(buttons, text="Close", command=window.destroy).pack(side="right")
         tree.bind("<Double-1>", lambda _event: edit())
         refresh()
