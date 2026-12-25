@@ -373,7 +373,7 @@ class ScenarioMusicManager:
         if rule.get("phase", "any") != "any":
             checks.append((f"Phase = {rule['phase']}", phase == rule["phase"]))
         elif phase == "Lobby" and rule.get("include_lobby") is not True:
-            checks.append(("Lobby excluded (enable Include Lobby to allow this rule)", False))
+            excluded.append("Lobby excluded (enable Include Lobby to allow this rule)")
         if rule.get("min_level") is not None or rule.get("max_level") is not None:
             ok = level is not None
             if rule.get("min_level") is not None:
