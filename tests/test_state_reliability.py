@@ -46,13 +46,13 @@ class DuplicateLogEventTests(unittest.TestCase):
     def test_same_identifier_and_level_is_emitted_once_per_session(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "Player.log"
-            path.write_text("old contents\\n", encoding="utf-8")
+            path.write_text("old contents\n", encoding="utf-8")
             events = []
             monitor = RobloxLogMonitor([directory], lambda kind, value: events.append((kind, value)))
             monitor._switch_file(path)
             with path.open("a", encoding="utf-8") as handle:
-                handle.write("[FLog::CreatorOutput] FindYourFlame\\n")
-                handle.write("[FLog::CreatorOutput] FindYourFlame\\n")
+                handle.write("[FLog::CreatorOutput] FindYourFlame\n")
+                handle.write("[FLog::CreatorOutput] FindYourFlame\n")
             monitor._read_new()
             music_events = [value for kind, value in events if kind == "music"]
             self.assertEqual(len(music_events), 1)
