@@ -1358,6 +1358,9 @@ class DetectorApp:
                 return
             self.config["audio_fallback"] = fallback_var.get()
             self.config["vlc_path"] = vlc_path_var.get().strip()
+            if self.scenario_music is not None:
+                self.scenario_music.player.audio_fallback = self.config["audio_fallback"]
+                self.scenario_music.player.vlc_path = self.config["vlc_path"]
             if self._running:
                 self.pixel_monitor.update_config(self.config)
                 self.log_monitor.update_folders(self.config["log_folders"])
