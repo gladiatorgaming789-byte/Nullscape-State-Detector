@@ -142,7 +142,7 @@ class RobloxLogMonitor:
                 combined = self._partial + chunk
                 complete_lines = combined.splitlines(keepends=True)
                 self._partial = ""
-                if complete_lines and not complete_lines[-1].endswith(("\\n", "\\r")):
+                if complete_lines and not complete_lines[-1].endswith(("\n", "\r")):
                     self._partial = complete_lines.pop()
                 self._pending_lines.extend(complete_lines)
 
