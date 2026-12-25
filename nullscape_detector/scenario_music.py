@@ -20,9 +20,9 @@ class MusicPlaybackError(RuntimeError):
 
 
 class WindowsMciPlayer:
-    """Small Windows MCI player for user-selected local MP3 and WAV files."""
+    """Windows MCI player with cancellable fades and basic transport controls."""
 
-    def __init__(self) -> None:
+    def __init__(self, fade_ms: int = 500, fade_steps: int = 10, volume: int = 700) -> None:
         if os.name != "nt":
             raise MusicPlaybackError("Automatic music playback is currently supported on Windows only.")
         self._winmm = ctypes.WinDLL("winmm")
@@ -35,9 +35,24 @@ class WindowsMciPlayer:
         self._alias = "nullscape_music_" + uuid.uuid4().hex[:10]
         self._opened = False
         self._lock = threading.RLock()
+        self.fade_ms = max(0, min(5000, int(fade_ms)))
+        self.fade_steps = max(2, min(50, int(fade_steps)))
+        self._target_volume = self._clamp_volume(volume)
+        self._fade_token = 0
+        self._paused = False
 
-    def _send(self, command: str) -> None:
-        error = int(self._winmm.mciSendStringW(command, None, 0, None))
+    @staticmethod
+    def _clamp_volume(value: int) -> int:
+        if isinstance(value, bool):
+            raise ValueError("Volume must be an integer from 0 to 1000.")
+        try:
+            value = int(value)
+        except (TypeError, ValueError):
+            raise ValueError("Volume must be an integer from 0 to 1000.") from None
+        return max(0, min(1000, value))
+
+    def _send(self, command: str, result_buffer=None) -> str:
+        error = int(self._winmm.mciSendStringW(command, result_buffer, 512 if result_buffer is not None else 0, None))
         if error:
             buffer = ctypes.create_unicode_buffer(512)
             if not self._winmm.mciGetErrorStringW(error, buffer, len(buffer)):
@@ -45,11 +60,55 @@ class WindowsMciPlayer:
             else:
                 detail = buffer.value or f"MCI error {error}"
             raise MusicPlaybackError(detail)
+        return result_buffer.value if result_buffer is not None else ""
+
+    def _query_locked(self, command: str) -> str:
+        buffer = ctypes.create_unicode_buffer(512)
+        self._send(command, buffer)
+        return buffer.value.strip()
 
     def _close_locked(self) -> None:
         if self._opened:
-            self._send(f"close {self._alias}")
-            self._opened = False
+            try:
+                self._send(f"close {self._alias}")
+            finally:
+                self._opened = False
+                self._paused = False
+
+    def _fade_worker(self, token: int, target: int, close_when_done: bool = False) -> None:
+        steps = self.fade_steps if self.fade_ms else 1
+        delay = self.fade_ms / 1000 / steps if steps else 0
+        try:
+            for step in range(1, steps + 1):
+                if delay:
+                    time.sleep(delay)
+                value = round(target * step / steps)
+                with self._lock:
+                    if token != self._fade_token or not self._opened:
+                        return
+                    self._send(f"setaudio {self._alias} volume to {value}")
+            if close_when_done:
+                with self._lock:
+                    if token == self._fade_token and self._opened:
+                        try:
+                            self._send(f"stop {self._alias}")
+                        finally:
+                            self._close_locked()
+        except MusicPlaybackError:
+            # A device can disappear while a fade is running. The next explicit
+            # transport action will surface a useful error if the device remains unavailable.
+            return
+
+    def _begin_fade_locked(self, target: int, close_when_done: bool = False) -> None:
+        self._fade_token += 1
+        token = self._fade_token
+        worker = threading.Thread(
+            target=self._fade_worker,
+            args=(token, target, close_when_done),
+            name="NullscapeMusicFade",
+            daemon=True,
+        )
+        worker.start()
 
     def play(self, path: str, loop: bool = True) -> None:
         candidate = Path(path).expanduser()
@@ -58,22 +117,25 @@ class WindowsMciPlayer:
         suffix = candidate.suffix.casefold()
         if suffix not in {".mp3", ".wav"}:
             raise MusicPlaybackError("Choose an MP3 or WAV audio file.")
-        # MCI command strings use quotes; reject paths that could break the command.
         resolved = str(candidate.resolve())
         if '"' in resolved:
             raise MusicPlaybackError("The audio file path contains an unsupported quotation mark.")
         device_type = "mpegvideo" if suffix == ".mp3" else "waveaudio"
         with self._lock:
+            self._fade_token += 1
             if self._opened:
                 try:
                     self._send(f"stop {self._alias}")
                 except MusicPlaybackError:
                     pass
-            self._close_locked()
+                self._close_locked()
             self._send(f'open "{resolved}" type {device_type} alias {self._alias}')
             self._opened = True
+            self._paused = False
             try:
+                self._send(f"setaudio {self._alias} volume to 0")
                 self._send(f"play {self._alias}" + (" repeat" if loop else ""))
+                self._begin_fade_locked(self._target_volume)
             except Exception:
                 self._close_locked()
                 raise
@@ -82,10 +144,69 @@ class WindowsMciPlayer:
         with self._lock:
             if not self._opened:
                 return
+            self._paused = False
+            if self.fade_ms:
+                self._begin_fade_locked(0, close_when_done=True)
+            else:
+                try:
+                    self._send(f"stop {self._alias}")
+                finally:
+                    self._close_locked()
+
+    def pause(self) -> None:
+        with self._lock:
+            if self._opened and not self._paused:
+                self._send(f"pause {self._alias}")
+                self._paused = True
+
+    def resume(self) -> None:
+        with self._lock:
+            if self._opened and self._paused:
+                self._send(f"resume {self._alias}")
+                self._paused = False
+
+    def set_volume(self, value: int) -> None:
+        value = self._clamp_volume(value)
+        with self._lock:
+            self._target_volume = value
+            if self._opened:
+                # Restarting the fade from the current track's output avoids
+                # stale fade workers overwriting a newer slider value.
+                self._begin_fade_locked(value)
+
+    def position_ms(self) -> int | None:
+        with self._lock:
+            if not self._opened:
+                return None
             try:
-                self._send(f"stop {self._alias}")
-            finally:
-                self._close_locked()
+                return max(0, int(self._query_locked(f"status {self._alias} position")))
+            except (ValueError, MusicPlaybackError):
+                return None
+
+    def duration_ms(self) -> int | None:
+        with self._lock:
+            if not self._opened:
+                return None
+            try:
+                return max(0, int(self._query_locked(f"status {self._alias} length")))
+            except (ValueError, MusicPlaybackError):
+                return None
+
+    def seek(self, position_ms: int) -> None:
+        if isinstance(position_ms, bool):
+            raise ValueError("Position must be a non-negative integer.")
+        try:
+            position_ms = int(position_ms)
+        except (TypeError, ValueError):
+            raise ValueError("Position must be a non-negative integer.") from None
+        if position_ms < 0:
+            raise ValueError("Position must be a non-negative integer.")
+        with self._lock:
+            if self._opened:
+                duration = self.duration_ms()
+                if duration is not None:
+                    position_ms = min(position_ms, duration)
+                self._send(f"seek {self._alias} to {position_ms}")
 
 
 class ScenarioMusicManager:
@@ -102,6 +223,7 @@ class ScenarioMusicManager:
         self._lock = threading.RLock()
         self.history: list[dict] = []
         self._last_conflict_ids: tuple[str, ...] = ()
+        self._manual_stop_signature = None
 
     @property
     def playing_rule_id(self):
@@ -203,12 +325,17 @@ class ScenarioMusicManager:
             self._matched_rule_id = None
             self._last_signature = None
             self._last_conflict_ids = ()
+            self._manual_stop_signature = None
             self._record("rules", "Music rules updated")
             self._notify("Rules updated · waiting for a matching scenario")
 
     def update(self, in_final_stand, difficulty, phase, connected=True, level=None, encounter=None, fight=False):
         signature = (bool(connected), bool(in_final_stand), difficulty, phase, level, encounter, bool(fight))
         with self._lock:
+            if signature == self._manual_stop_signature:
+                return
+            if signature != self._manual_stop_signature:
+                self._manual_stop_signature = None
             if signature == self._last_signature:
                 return
             self._last_signature = signature
@@ -252,6 +379,43 @@ class ScenarioMusicManager:
                     self._record("error", f"Could not stop scenario music: {exc}", str(previous.get("id")))
                     self._notify(f"Could not stop scenario music: {exc}")
 
+    def preview(self, path: str) -> None:
+        with self._lock:
+            try:
+                self.player.play(str(path), loop=False)
+            except Exception as exc:
+                self._record("error", f"Preview failed: {exc}")
+                self._notify(f"Preview failed: {exc}")
+                raise
+            self._record("preview", f"Previewing: {Path(path).name}")
+            self._notify(f"Previewing: {Path(path).name}")
+
+    def pause(self) -> None:
+        with self._lock:
+            action = getattr(self.player, "pause", None)
+            if not callable(action):
+                raise MusicPlaybackError("Pause is not supported by the active audio player.")
+            action()
+            self._record("pause", "Playback paused")
+            self._notify("Playback paused")
+
+    def resume(self) -> None:
+        with self._lock:
+            action = getattr(self.player, "resume", None)
+            if not callable(action):
+                raise MusicPlaybackError("Resume is not supported by the active audio player.")
+            action()
+            self._record("resume", "Playback resumed")
+            self._notify("Playback resumed")
+
+    def set_volume(self, value: int) -> None:
+        value = WindowsMciPlayer._clamp_volume(value)
+        with self._lock:
+            action = getattr(self.player, "set_volume", None)
+            if not callable(action):
+                raise MusicPlaybackError("Volume control is not supported by the active audio player.")
+            action(value)
+
     def stop(self):
         with self._lock:
             try:
@@ -259,9 +423,9 @@ class ScenarioMusicManager:
             finally:
                 self._playing_rule_id = None
                 self._matched_rule_id = None
-                self._last_signature = None
-                self._record("stop", "Playback stopped")
-                self._notify("Playback stopped")
+                self._manual_stop_signature = self._last_signature
+                self._record("stop", "Playback stopped manually")
+                self._notify("Playback stopped manually")
 
     def _notify(self, message):
         if self.on_status:
