@@ -31,6 +31,7 @@ class LogStatus:
 class RobloxLogMonitor:
     QUIET_AFTER_SECONDS = 20.0
     MAX_LINES_PER_POLL = 10
+    MAX_BYTES_PER_POLL = 256 * 1024
 
     def __init__(self, folders: list[str], callback: Callable[[str, object], None], poll_seconds: float = 0.1):
         self.folders = list(folders)
@@ -142,7 +143,7 @@ class RobloxLogMonitor:
                 self._switch_file(path, skip_existing=False)
             with path.open("r", encoding="utf-8", errors="replace", newline=None) as handle:
                 handle.seek(self._offset)
-                chunk = handle.read()
+                chunk = handle.read(self.MAX_BYTES_PER_POLL)
                 self._offset = handle.tell()
             if chunk:
                 self.status.last_activity = time.time()
@@ -168,20 +169,26 @@ class RobloxLogMonitor:
                 self.status.last_line = line.rstrip("\r\n")[:500]
                 detections: list[str] = []
                 level = parse_bloxstrap_level(line)
-                if level is not None and level != self.status.current_level:
-                    previous = self.status.current_level
-                    self.status.current_level = level
-                    self.status.last_match = None
-                    self.status.last_match_time = None
-                    self._last_music_key = None
-                    self.callback("level", level)
-                    detections.append(f"Level: {previous if previous is not None else 'unknown'} → {level}")
+                level_changed = False
+                if level is not None:
+                    self.callback("level_seen", level)
+                    if level != self.status.current_level:
+                        previous = self.status.current_level
+                        self.status.current_level = level
+                        self.status.last_match = None
+                        self.status.last_match_time = None
+                        self._last_music_key = None
+                        level_changed = True
+                        self.callback("level", level)
+                        detections.append(f"Level: {previous if previous is not None else 'unknown'} → {level}")
                 difficulty = parse_bloxstrap_difficulty(line)
-                if difficulty is not None and difficulty != self.status.current_difficulty:
-                    previous = self.status.current_difficulty
-                    self.status.current_difficulty = difficulty
-                    self.callback("difficulty", difficulty)
-                    detections.append(f"Difficulty: {previous or 'unknown'} → {difficulty}")
+                if difficulty is not None:
+                    self.callback("difficulty_seen", difficulty)
+                    if difficulty != self.status.current_difficulty:
+                        previous = self.status.current_difficulty
+                        self.status.current_difficulty = difficulty
+                        self.callback("difficulty", difficulty)
+                        detections.append(f"Difficulty: {previous or 'unknown'} → {difficulty}")
                 celestial_event = self._celestial_tracker.process(line)
                 if celestial_event:
                     if celestial_event["kind"] == "encounter":
@@ -196,7 +203,9 @@ class RobloxLogMonitor:
                         self.callback("celestial_fight_end", celestial_event)
                         detections.append("Celestial fight ended")
                 match = identify_final_stand(line)
-                if match:
+                if match and level_changed:
+                    detections.append(f"Final Stand marker ignored on higher-priority level-transition line: {match.identifier}")
+                elif match:
                     music_key = (match.identifier, self.status.current_level)
                     self.status.last_match = match
                     self.status.last_match_time = time.time()
