@@ -14,6 +14,7 @@ from .config import APP_DIR, CONFIG_PATH, PHASES, load_config, save_config
 from .event_history import EventHistory
 from .gameplay_sessions import GameplaySessionStore
 from .log_monitor import RobloxLogMonitor
+from .log_replay import replay_log_file
 from .pixel_detector import PixelMonitor, PixelReading
 from .state_engine import StateEngine
 from .scenario_music import MusicPlaybackError, ScenarioMusicManager, WindowsMciPlayer
@@ -110,6 +111,7 @@ class DetectorApp:
         self.run_button.pack(side="left")
         ttk.Button(controls, text="Settings", command=self.open_settings).pack(side="left", padx=8)
         ttk.Button(controls, text="Debug console", command=self.open_debug_console).pack(side="left")
+        ttk.Button(controls, text="Replay log", command=self.open_log_replay).pack(side="left", padx=8)
         ttk.Button(controls, text="Save configuration", command=self.save).pack(side="left")
         ttk.Button(controls, text="Gameplay sessions", command=self.open_sessions).pack(side="left", padx=8)
         ttk.Button(controls, text="Music rules", command=self.open_music_rules).pack(side="left")
@@ -181,6 +183,28 @@ class DetectorApp:
                     self._update_scenario_music()
                 elif kind == "diagnostic":
                     self._append_debug_entry(value)
+                elif kind == "replay_complete":
+                    if value.get("error"):
+                        self._append_debug_entry({"category": "Warning", "message": f"Replay failed: {value['error']}", "line": value.get("path", "")})
+                    else:
+                        detections = value.get("detections", [])
+                        self._append_debug_entry({
+                            "category": "Replay",
+                            "message": f"Replay complete: {value.get('lines_processed', 0)} lines · {len(detections)} detections"
+                                      + (" · incomplete trailing line ignored" if value.get("incomplete_trailing_line") else ""),
+                            "line": value.get("path", ""),
+                        })
+                        for item in detections:
+                            self._append_debug_entry({
+                                "timestamp": item.get("timestamp", time.time()),
+                                "category": "Replay",
+                                "message": item.get("message", "Detection"),
+                                "line": item.get("line", ""),
+                            })
+                elif kind == "level_seen":
+                    self.engine.touch_level(value)
+                elif kind == "difficulty_seen":
+                    self.engine.touch_difficulty(value)
                 elif kind == "music":
                     was_in_final_stand = self.engine.state.in_final_stand
                     self.engine.update_music(value)
@@ -219,6 +243,7 @@ class DetectorApp:
                     self._update_scenario_music()
                 elif kind == "celestial_stage":
                     self._celestial_encounter = value["encounter"] if value else None
+                    self.engine.update_celestial(encounter=self._celestial_encounter)
                     self._update_scenario_music()
                     if value is None:
                         self.celestial_encounter_value.set("Not detected")
@@ -232,6 +257,7 @@ class DetectorApp:
                     active = bool(value)
                     previous = getattr(self, "_celestial_fight_active", False)
                     self._celestial_fight_active = active
+                    self.engine.update_celestial(encounter=self._celestial_encounter, fight=active)
                     self._update_scenario_music()
                     self.celestial_value.set("FIGHT STARTED" if active else "Not detected")
                     if active and not previous:
@@ -242,6 +268,7 @@ class DetectorApp:
                     self._celestial_fight_active = False
                     if value is None:
                         self._celestial_encounter = None
+                    self.engine.update_celestial(encounter=self._celestial_encounter, fight=False)
                     self._update_scenario_music()
                     if value is None:
                         self._celestial_fight_active = False
@@ -255,6 +282,7 @@ class DetectorApp:
                 elif kind == "difficulty":
                     previous_difficulty = getattr(self, "_current_difficulty", None)
                     self._current_difficulty = value
+                    self.engine.update_difficulty(value)
                     if value is not None:
                         self.sessions.on_difficulty(value)
                     self.difficulty_value.set(value or "Not detected")
@@ -272,6 +300,25 @@ class DetectorApp:
                         self._end_log_session("Roblox disconnected")
         except queue.Empty:
             pass
+        expired = self.engine.expire_stale()
+        if expired:
+            for source in expired:
+                self._append_debug_entry({"category": "State", "message": f"{source.title()} signal expired; stale value cleared", "line": ""})
+            if "pixel" in expired:
+                self.phase_value.set(self.engine.state.phase)
+            if "level" in expired:
+                self.level_value.set(self.engine.state.level)
+                self.music_value.set("Not in Final Stand")
+                self.log_match.set("Level signal expired; waiting for fresh level telemetry")
+            if "difficulty" in expired:
+                self._current_difficulty = None
+                self.difficulty_value.set("Not detected")
+            if "celestial" in expired:
+                self._celestial_encounter = None
+                self._celestial_fight_active = False
+                self.celestial_encounter_value.set("Not detected")
+                self.celestial_value.set("Not detected")
+            self._update_scenario_music()
         self._refresh_debug_console()
         self.root.after(100, self._drain_events)
 
@@ -306,7 +353,7 @@ class DetectorApp:
         self._debug_filter = tk.StringVar(value="All")
         ttk.Label(controls, text="Filter:").pack(side="left")
         filter_box = ttk.Combobox(controls, textvariable=self._debug_filter,
-                                  values=("All", "Detection", "State", "Trace", "Connection", "Warning"),
+                                  values=("All", "Detection", "State", "Trace", "Connection", "Warning", "Replay"),
                                   state="readonly", width=14)
         filter_box.pack(side="left", padx=(6, 12))
         filter_box.bind("<<ComboboxSelected>>", lambda _event: self._debug_filter_changed())
@@ -385,6 +432,7 @@ class DetectorApp:
             f"Phase: {state.phase}   |   Final Stand: {'YES' if state.in_final_stand else 'NO'}   |   "
             f"Level: {state.level}   |   Difficulty: {getattr(self, '_current_difficulty', None) or '—'}   |   "
             f"Celestial: {self._celestial_encounter or '—'} / {'FIGHT' if self._celestial_fight_active else 'not fighting'}   |   "
+            f"Confidence: {self.engine.confidence_summary()}   |   "
             f"Log lines processed: {monitor.lines_processed}   |   Backlog: {monitor.pending_lines}   |   Poll: {self.log_monitor.poll_seconds:.2f}s"
         )
         if summary != self._debug_last_summary:
@@ -402,6 +450,25 @@ class DetectorApp:
         if children:
             self._debug_tree.see(children[-1])
         self._debug_rendered_revision = self._debug_revision
+
+    def open_log_replay(self):
+        selected = filedialog.askopenfilename(
+            parent=self.root,
+            title="Replay a saved Roblox log",
+            filetypes=(("Roblox log files", "*.log"), ("Text files", "*.txt"), ("All files", "*.*")),
+        )
+        if not selected:
+            return
+        self._append_debug_entry({"category": "Replay", "message": "Replay started in an isolated detector session", "line": selected})
+        worker = threading.Thread(target=self._run_log_replay, args=(selected,), name="RobloxLogReplay", daemon=True)
+        worker.start()
+
+    def _run_log_replay(self, path):
+        try:
+            result = replay_log_file(path)
+            self._post("replay_complete", result)
+        except Exception as exc:
+            self._post("replay_complete", {"path": str(path), "error": str(exc)})
 
     def _record_event(self, category, event, details=""):
         try:
@@ -443,8 +510,8 @@ class DetectorApp:
         if self._active_session_id:
             self._end_log_session("Roblox log session changed")
         import uuid
-        self.engine.reset_session()
         self._active_session_id = session_token or uuid.uuid4().hex
+        self.engine.start_session(session_token or self._active_session_id)
         self._active_log_path = normalized
         self._active_log_token = session_token
         self._current_difficulty = None
