@@ -149,6 +149,14 @@ class DetectorApp:
         self.playback_progress = tk.StringVar(value="—")
         ttk.Label(music_frame, textvariable=self.now_playing).pack(anchor="w", pady=(3, 0))
         ttk.Label(music_frame, textvariable=self.playback_progress, style="Muted.TLabel").pack(anchor="w")
+        self._seek_dragging = False
+        self.seek_position = tk.DoubleVar(value=0)
+        self.seek_scale = ttk.Scale(music_frame, from_=0, to=1, variable=self.seek_position)
+        self.seek_scale.pack(fill="x", pady=(7, 2))
+        self.seek_scale.bind("<ButtonPress-1>", self._begin_seek)
+        self.seek_scale.bind("<ButtonRelease-1>", self._finish_seek)
+        self.seek_hint = tk.StringVar(value="Seeking is available for built-in audio playback.")
+        ttk.Label(music_frame, textvariable=self.seek_hint, style="Muted.TLabel").pack(anchor="w")
         ttk.Label(music_frame, textvariable=self.scenario_music_status,
                   style="Muted.TLabel").pack(anchor="w", pady=(3, 0))
         ttk.Button(music_frame, text="Manage music rules", command=self.open_music_rules).pack(anchor="w", pady=(8, 0))
@@ -740,6 +748,9 @@ class DetectorApp:
         if rule is None:
             self.now_playing.set("No automatic track selected")
             self.playback_progress.set("—")
+            self.seek_scale.configure(to=1)
+            self.seek_position.set(0)
+            self.seek_hint.set("Seeking is available for built-in audio playback.")
             return
         self.now_playing.set(f"Now playing: {rule.get('name') or Path(rule.get('audio_path', '')).name}")
         player = manager.player
@@ -752,8 +763,30 @@ class DetectorApp:
             position = duration = None
         if position is None or duration is None:
             self.playback_progress.set("Time position unavailable for external playback")
+            self.seek_scale.configure(to=1)
+            self.seek_hint.set("Seeking is unavailable while using the external VLC fallback.")
         else:
+            duration = max(1, int(duration))
+            position = max(0, min(int(position), duration))
             self.playback_progress.set(f"{self._format_audio_time(position)} / {self._format_audio_time(duration)}")
+            self.seek_scale.configure(to=duration)
+            if not self._seek_dragging:
+                self.seek_position.set(position)
+            self.seek_hint.set("Drag the timeline, then release to seek.")
+
+    def _begin_seek(self, _event=None):
+        self._seek_dragging = True
+
+    def _finish_seek(self, _event=None):
+        self._seek_dragging = False
+        if self.scenario_music is None:
+            return
+        try:
+            target = max(0, int(self.seek_position.get()))
+            self.scenario_music.seek(target)
+        except (MusicPlaybackError, ValueError, tk.TclError) as exc:
+            self._set_music_rule_status(f"Could not seek: {exc}")
+        self._refresh_playback_details()
 
     def _change_fade_duration(self, event=None):
         try:
