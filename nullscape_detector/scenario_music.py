@@ -145,14 +145,19 @@ class WindowsMciPlayer:
             except MusicPlaybackError as exc:
                 errors.append(str(exc))
         else:
-            if suffix != ".mp3":
-                raise MusicPlaybackError("Could not open audio file. " + " | ".join(errors))
-            try:
-                wav = self._pcm_fallback(candidate)
-                self._send(f'open "{wav}" type waveaudio alias {alias}')
-            except (MusicPlaybackError, OSError) as exc:
+            fallback_error = None
+            if suffix == ".mp3":
+                try:
+                    wav = self._pcm_fallback(candidate)
+                    self._send(f'open "{wav}" type waveaudio alias {alias}')
+                except (MusicPlaybackError, OSError) as exc:
+                    fallback_error = exc
+            else:
+                fallback_error = MusicPlaybackError("Windows MCI could not open the WAV file.")
+            if fallback_error is not None:
                 if self.audio_fallback != "vlc":
-                    raise MusicPlaybackError("Could not open MP3 or PCM fallback. " + " | ".join(errors) + f" | {exc}") from exc
+                    raise MusicPlaybackError("Could not open MP3 or PCM fallback. " + " | ".join(errors) + f" | {fallback_error}") from fallback_error
+                exc = fallback_error
                 executable = self.vlc_path or shutil.which("vlc")
                 if not executable or not Path(executable).is_file():
                     raise MusicPlaybackError(
