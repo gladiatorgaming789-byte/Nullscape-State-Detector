@@ -146,5 +146,46 @@ class ScenarioMusicTests(unittest.TestCase):
         self.assertEqual(manager.playing_rule_id, None)
 
 
+    def test_higher_priority_wins_when_multiple_rules_match(self):
+        player = FakePlayer()
+        low = rule("low", audio_path="low.wav", priority=1)
+        high = rule("high", audio_path="high.wav", priority=20)
+        manager = ScenarioMusicManager([low, high], player)
+        manager.update(True, "Extreme", None)
+        self.assertEqual(player.played, ["high.wav"])
+        self.assertTrue(any(item["event"] == "conflict" for item in manager.history))
+
+    def test_any_match_mode_allows_one_positive_condition_to_match(self):
+        player = FakePlayer()
+        configured = rule(match_mode="any", final_stand="yes", difficulty="Extreme")
+        manager = ScenarioMusicManager([configured], player)
+        manager.update(True, "Casual", None, in_final_stand=True)
+        self.assertEqual(player.played, [configured["audio_path"]])
+
+    def test_exclusion_blocks_otherwise_matching_rule(self):
+        player = FakePlayer()
+        configured = rule(exclude_conditions={"difficulty": "Casual"})
+        manager = ScenarioMusicManager([configured], player)
+        manager.update(True, "Casual", None)
+        self.assertEqual(player.played, [])
+        explanation = manager.explain(True, True, "Casual", None, None)
+        self.assertFalse(explanation[0]["matched"])
+        self.assertIn("Excluded difficulty: Casual", explanation[0]["failed"])
+
+    def test_explain_reports_missing_conditions_and_history_is_bounded(self):
+        player = FakePlayer()
+        manager = ScenarioMusicManager([rule(min_level=30)], player)
+        explanation = manager.explain(True, True, "Extreme", None, None)
+        self.assertFalse(explanation[0]["matched"])
+        self.assertIn("Level range", explanation[0]["failed"])
+        manager.update(True, "Extreme", None, level=30)
+        self.assertEqual(manager.history[-1]["event"], "play")
+        manager.HISTORY_LIMIT = 2
+        manager._record("test", "one")
+        manager._record("test", "two")
+        manager._record("test", "three")
+        self.assertEqual(len(manager.history), 2)
+
+
 if __name__ == "__main__":
     unittest.main()
