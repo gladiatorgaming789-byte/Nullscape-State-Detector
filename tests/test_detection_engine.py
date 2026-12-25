@@ -82,7 +82,7 @@ class BoundedMonitorTests(unittest.TestCase):
             path.write_text(("[FLog::CreatorOutput] harmless output\\n") * 200, encoding="utf-8")
             events = []
             monitor = RobloxLogMonitor([directory], lambda kind, value: events.append((kind, value)))
-            monitor.MAX_BYTES_PER_POLL = 1024
+            monitor.MAX_CHARS_PER_POLL = 1024
             monitor._switch_file(path, skip_existing=False)
             monitor._read_new()
             self.assertEqual(monitor.status.lines_processed, 10)
