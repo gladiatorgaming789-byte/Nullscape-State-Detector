@@ -7,6 +7,10 @@ import threading
 import time
 import uuid
 import logging
+import hashlib
+import shutil
+import subprocess
+import tempfile
 from typing import Callable, Protocol
 
 from .config import PHASES
@@ -77,6 +81,35 @@ class WindowsMciPlayer:
                 finally:
                     stream.update(opened=False, paused=False, path=None)
 
+    def _pcm_fallback(self, source):
+        """Decode MP3 to a cached PCM WAV when Windows MPEG MCI fails."""
+        ffmpeg = shutil.which("ffmpeg")
+        if not ffmpeg:
+            raise MusicPlaybackError("MP3 fallback requires ffmpeg on PATH.")
+        stat = source.stat()
+        key = hashlib.sha256(f"{source.resolve()}:{stat.st_size}:{stat.st_mtime_ns}".encode()).hexdigest()
+        folder = Path(tempfile.gettempdir()) / "NullscapeStateDetector" / "pcm"
+        folder.mkdir(parents=True, exist_ok=True)
+        target = folder / (key + ".wav")
+        if target.is_file() and target.stat().st_size > 44:
+            return target
+        temp = folder / (key + "." + uuid.uuid4().hex + ".wav")
+        try:
+            result = subprocess.run(
+                [ffmpeg, "-nostdin", "-v", "error", "-y", "-i", str(source.resolve()),
+                 "-vn", "-acodec", "pcm_s16le", "-ar", "44100", "-ac", "2", str(temp)],
+                capture_output=True, text=True, timeout=120,
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+            )
+            if result.returncode or not temp.exists() or temp.stat().st_size <= 44:
+                raise MusicPlaybackError("FFmpeg conversion failed: " + result.stderr[-1000:])
+            os.replace(temp, target)
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            raise MusicPlaybackError(f"FFmpeg conversion failed: {exc}") from exc
+        finally:
+            temp.unlink(missing_ok=True)
+        return target
+
     def _open_stream_locked(self, stream, path, loop, initial_volume):
         candidate = Path(path).expanduser()
         if not candidate.is_file():
@@ -100,7 +133,13 @@ class WindowsMciPlayer:
             except MusicPlaybackError as exc:
                 errors.append(str(exc))
         else:
-            raise MusicPlaybackError("Could not open audio file. " + " | ".join(errors))
+            if suffix != ".mp3":
+                raise MusicPlaybackError("Could not open audio file. " + " | ".join(errors))
+            try:
+                wav = self._pcm_fallback(candidate)
+                self._send(f'open "{wav}" type waveaudio alias {alias}')
+            except (MusicPlaybackError, OSError) as exc:
+                raise MusicPlaybackError("Could not open MP3 or PCM fallback. " + " | ".join(errors) + f" | {exc}") from exc
         stream.update(opened=True, paused=False, path=resolved, volume=initial_volume)
         try:
             self._send(f"setaudio {alias} volume to {initial_volume}")
