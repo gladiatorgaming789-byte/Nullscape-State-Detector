@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+from collections import deque
 import queue
 import threading
 import time
@@ -26,6 +27,12 @@ class DetectorApp:
         self.root.minsize(780, 520)
         self.config = load_config()
         self.events: queue.Queue = queue.Queue()
+        self.debug_entries = deque(maxlen=1500)
+        self._debug_paused = False
+        self._debug_window = None
+        self._debug_tree = None
+        self._debug_summary = None
+        self._debug_filter = None
         self.engine = StateEngine()
         self.history = EventHistory(APP_DIR / "event_history.json")
         self.sessions = GameplaySessionStore(APP_DIR / "gameplay_sessions.json")
@@ -99,6 +106,7 @@ class DetectorApp:
         self.run_button = ttk.Button(controls, text="Start detection", command=self.toggle_detection)
         self.run_button.pack(side="left")
         ttk.Button(controls, text="Settings", command=self.open_settings).pack(side="left", padx=8)
+        ttk.Button(controls, text="Debug console", command=self.open_debug_console).pack(side="left")
         ttk.Button(controls, text="Save configuration", command=self.save).pack(side="left")
         ttk.Button(controls, text="Gameplay sessions", command=self.open_sessions).pack(side="left", padx=8)
         ttk.Button(controls, text="Music rules", command=self.open_music_rules).pack(side="left")
@@ -168,9 +176,12 @@ class DetectorApp:
                     self.pixel_info.set(f"Coordinate: {value.x}, {value.y}" if value.x is not None else "Coordinate: not configured")
                     self.pixel_match.set(value.error or ("Color matched" if value.within_tolerance else "No unique color match"))
                     self._update_scenario_music()
+                elif kind == "diagnostic":
+                    self._append_debug_entry(value)
                 elif kind == "music":
                     was_in_final_stand = self.engine.state.in_final_stand
                     self.engine.update_music(value)
+                    self._append_debug_entry({"category": "State", "message": self.engine.state.last_transition_reason, "line": ""})
                     self.sessions.on_final_stand(value.identifier)
                     self.music_value.set("IN FINAL STAND")
                     self.log_match.set(f"Detected: {value.identifier} ({value.label})")
@@ -181,6 +192,7 @@ class DetectorApp:
                     previous_level = self.engine.state.level
                     was_in_final_stand = self.engine.state.in_final_stand
                     self.engine.update_level(value)
+                    self._append_debug_entry({"category": "State", "message": self.engine.state.last_transition_reason, "line": ""})
                     if value is not None:
                         self.sessions.on_level(value)
                     self.level_value.set(self.engine.state.level)
@@ -252,7 +264,122 @@ class DetectorApp:
                         self._end_log_session("Roblox disconnected")
         except queue.Empty:
             pass
+        self._refresh_debug_console()
         self.root.after(100, self._drain_events)
+
+    def _append_debug_entry(self, entry):
+        if not isinstance(entry, dict):
+            return
+        self.debug_entries.append({
+            "timestamp": entry.get("timestamp", time.time()),
+            "category": str(entry.get("category", "Info"))[:40],
+            "message": str(entry.get("message", ""))[:300],
+            "line": str(entry.get("line", ""))[:500],
+        })
+
+    def open_debug_console(self):
+        if self._debug_window is not None and self._debug_window.winfo_exists():
+            self._debug_window.deiconify()
+            self._debug_window.lift()
+            return
+        window = tk.Toplevel(self.root)
+        self._debug_window = window
+        window.title("Live detection debugger")
+        window.geometry("1050x560")
+        window.minsize(760, 380)
+        outer = ttk.Frame(window, padding=12)
+        outer.pack(fill="both", expand=True)
+        self._debug_summary = tk.StringVar(value="Waiting for detection telemetry…")
+        ttk.Label(outer, textvariable=self._debug_summary, wraplength=1000).pack(anchor="w", pady=(0, 10))
+        controls = ttk.Frame(outer)
+        controls.pack(fill="x", pady=(0, 8))
+        self._debug_filter = tk.StringVar(value="All")
+        ttk.Label(controls, text="Filter:").pack(side="left")
+        filter_box = ttk.Combobox(controls, textvariable=self._debug_filter,
+                                  values=("All", "Detection", "State", "Trace", "Connection", "Warning"),
+                                  state="readonly", width=14)
+        filter_box.pack(side="left", padx=(6, 12))
+        pause_button = ttk.Button(controls, text="Pause display")
+        pause_button.configure(command=lambda: self._toggle_debug_pause(pause_button))
+        pause_button.pack(side="left")
+        ttk.Button(controls, text="Clear", command=self._clear_debug_console).pack(side="left", padx=6)
+        ttk.Button(controls, text="Export…", command=self._export_debug_console).pack(side="left")
+        columns = ("time", "category", "message", "line")
+        self._debug_tree = ttk.Treeview(outer, columns=columns, show="headings")
+        for col, title in (("time", "TIME"), ("category", "TYPE"), ("message", "DETECTION / REASON"), ("line", "SOURCE LOG LINE")):
+            self._debug_tree.heading(col, text=title)
+        self._debug_tree.column("time", width=90, stretch=False)
+        self._debug_tree.column("category", width=95, stretch=False)
+        self._debug_tree.column("message", width=270, stretch=True)
+        self._debug_tree.column("line", width=520, stretch=True)
+        scroll = ttk.Scrollbar(outer, orient="vertical", command=self._debug_tree.yview)
+        self._debug_tree.configure(yscrollcommand=scroll.set)
+        self._debug_tree.pack(side="left", fill="both", expand=True)
+        scroll.pack(side="right", fill="y")
+        window.protocol("WM_DELETE_WINDOW", self._close_debug_console)
+        self._refresh_debug_console()
+
+    def _toggle_debug_pause(self, button):
+        self._debug_paused = not self._debug_paused
+        button.configure(text="Resume display" if self._debug_paused else "Pause display")
+        if not self._debug_paused:
+            self._refresh_debug_console()
+
+    def _clear_debug_console(self):
+        self.debug_entries.clear()
+        self._refresh_debug_console()
+
+    def _close_debug_console(self):
+        if self._debug_window is not None:
+            self._debug_window.destroy()
+        self._debug_window = None
+        self._debug_tree = None
+        self._debug_summary = None
+        self._debug_filter = None
+        self._debug_paused = False
+
+    def _export_debug_console(self):
+        destination = filedialog.asksaveasfilename(
+            parent=self._debug_window, title="Export detection diagnostics",
+            defaultextension=".txt", filetypes=(("Text files", "*.txt"), ("All files", "*.*")),
+            initialfile="nullscape-diagnostics.txt",
+        )
+        if not destination:
+            return
+        try:
+            lines = ["Nullscape State Detector — Diagnostic Export", ""]
+            for item in self.debug_entries:
+                stamp = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(item["timestamp"]))
+                lines.append(f"[{stamp}] [{item['category']}] {item['message']}")
+                if item["line"]:
+                    lines.append(f"  {item['line']}")
+            Path(destination).write_text("\n".join(lines) + "\n", encoding="utf-8")
+            messagebox.showinfo("Diagnostics exported", f"Saved {len(self.debug_entries)} entries.", parent=self._debug_window)
+        except OSError as exc:
+            messagebox.showerror("Export failed", str(exc), parent=self._debug_window)
+
+    def _refresh_debug_console(self):
+        if self._debug_window is None or not self._debug_window.winfo_exists() or self._debug_paused:
+            return
+        state = self.engine.state
+        monitor = self.log_monitor.status
+        self._debug_summary.set(
+            f"Phase: {state.phase}   |   Final Stand: {'YES' if state.in_final_stand else 'NO'}   |   "
+            f"Level: {state.level}   |   Difficulty: {getattr(self, '_current_difficulty', None) or '—'}   |   "
+            f"Celestial: {self._celestial_encounter or '—'} / {'FIGHT' if self._celestial_fight_active else 'not fighting'}   |   "
+            f"Log lines processed: {monitor.lines_processed}   |   Backlog: {monitor.pending_lines}   |   Poll: {self.log_monitor.poll_seconds:.2f}s"
+        )
+        if self._debug_tree is None:
+            return
+        selected = self._debug_filter.get() if self._debug_filter is not None else "All"
+        entries = [item for item in self.debug_entries if selected == "All" or item["category"] == selected]
+        self._debug_tree.delete(*self._debug_tree.get_children())
+        for index, item in enumerate(entries[-500:]):
+            stamp = time.strftime("%H:%M:%S", time.localtime(item["timestamp"]))
+            self._debug_tree.insert("", "end", iid=f"debug-{index}", values=(stamp, item["category"], item["message"], item["line"]))
+        children = self._debug_tree.get_children()
+        if children:
+            self._debug_tree.see(children[-1])
 
     def _record_event(self, category, event, details=""):
         try:
