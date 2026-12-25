@@ -27,11 +27,25 @@ class CelestialEncounterTrackerTests(unittest.TestCase):
                 self.assertEqual(event["details"], marker)
 
     def test_repeated_dialogue_does_not_regress_or_duplicate_encounter(self):
+        self.assertEqual(self.tracker.process(creator_line("WERE YOU THE ONES TO WAKE ME?"))["encounter"], 1)
+        self.assertIsNone(self.tracker.process(creator_line("WERE YOU THE ONES TO WAKE ME?")))
         self.assertEqual(self.tracker.process(creator_line("HAVE YOU NOT GOTTEN YOUR ANSWERS?"))["encounter"], 2)
         self.assertIsNone(self.tracker.process(creator_line("WERE YOU THE ONES TO WAKE ME?")))
         self.assertIsNone(self.tracker.process(creator_line("HAVE YOU NOT GOTTEN YOUR ANSWERS?")))
 
     def test_encounter_three_marker_disambiguates_repeated_encounter_two_lines(self):
+        self.tracker.process(creator_line("HAVE YOU NOT GOTTEN YOUR ANSWERS?"))
+        self.assertIsNone(self.tracker.process(creator_line("YOUR KINDS CURIOSITY DISGUSTS ME.")))
+        event = self.tracker.process(creator_line("NOTHING BUT INCESSANT NOISE."))
+        self.assertEqual(event["encounter"], 3)
+
+    def test_out_of_order_encounter_five_is_ignored(self):
+        self.assertIsNone(self.tracker.process(creator_line("ENOUGH.")))
+        self.assertIsNone(self.tracker.process(creator_line("YOU ARE NOT ENOUGH.")))
+        self.assertEqual(self.tracker.encounter, 0)
+
+    def test_encounter_three_marker_disambiguates_repeated_encounter_two_lines(self):
+        self.tracker.process(creator_line("WERE YOU THE ONES TO WAKE ME?"))
         self.tracker.process(creator_line("HAVE YOU NOT GOTTEN YOUR ANSWERS?"))
         self.assertIsNone(self.tracker.process(creator_line("YOUR KINDS CURIOSITY DISGUSTS ME.")))
         event = self.tracker.process(creator_line("NOTHING BUT INCESSANT NOISE."))
