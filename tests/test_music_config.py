@@ -27,6 +27,33 @@ class ScenarioMusicConfigTests(unittest.TestCase):
         self.assertEqual(rules[0]["difficulty"], "Extreme")
         self.assertEqual(rules[0]["phase"], "Collapse")
 
+    def test_advanced_rule_settings_are_validated_and_preserved(self):
+        rules = validate_config({"music_rules": [{
+            "id": "advanced", "name": "Advanced", "audio_path": "advanced.mp3",
+            "priority": 1200, "match_mode": "any",
+            "exclude_conditions": {"difficulty": " Casual ", "phase": "Collapse",
+                                   "celestial_encounter": 4, "celestial_fight": "yes"},
+        }]})["music_rules"]
+        self.assertEqual(rules[0]["priority"], 1000)
+        self.assertEqual(rules[0]["match_mode"], "any")
+        self.assertEqual(rules[0]["exclude_conditions"]["difficulty"], "Casual")
+        self.assertEqual(rules[0]["exclude_conditions"]["phase"], "Collapse")
+        self.assertEqual(rules[0]["exclude_conditions"]["celestial_encounter"], 4)
+        self.assertEqual(rules[0]["exclude_conditions"]["celestial_fight"], "yes")
+
+    def test_invalid_advanced_rule_settings_fall_back_safely(self):
+        rules = validate_config({"music_rules": [{
+            "id": "invalid-advanced", "name": "Invalid", "audio_path": "invalid.wav",
+            "priority": True, "match_mode": "xor",
+            "exclude_conditions": {"phase": "Unknown", "celestial_encounter": True,
+                                   "celestial_fight": "maybe"},
+        }]})["music_rules"]
+        self.assertEqual(rules[0]["priority"], 0)
+        self.assertEqual(rules[0]["match_mode"], "all")
+        self.assertEqual(rules[0]["exclude_conditions"]["phase"], "any")
+        self.assertIsNone(rules[0]["exclude_conditions"]["celestial_encounter"])
+        self.assertEqual(rules[0]["exclude_conditions"]["celestial_fight"], "any")
+
     def test_invalid_and_duplicate_rules_are_discarded(self):
         base = {
             "id": "same",
