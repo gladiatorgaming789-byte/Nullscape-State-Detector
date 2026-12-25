@@ -84,12 +84,20 @@ def validate_config(raw: Any) -> dict[str, Any]:
                 max_level = None
             if min_level is not None and max_level is not None and min_level > max_level:
                 min_level, max_level = None, None
+            encounter = item.get("celestial_encounter")
+            if type(encounter) is not int or encounter not in range(1, 6):
+                encounter = None
+            fight = item.get("celestial_fight", "any")
+            if fight not in ("any", "yes", "no"):
+                fight = "any"
             clean_rules.append({
                 "id": rule_id,
                 "name": name.strip(),
                 "audio_path": audio_path.strip(),
                 "enabled": item.get("enabled") is not False,
                 "final_stand": final_stand,
+                "celestial_encounter": encounter,
+                "celestial_fight": fight,
                 "difficulty": difficulty,
                 "min_level": min_level,
                 "max_level": max_level,
