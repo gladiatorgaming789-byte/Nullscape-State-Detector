@@ -23,7 +23,7 @@ class GameplaySessionStore:
     and app shutdown end a record as unconfirmed, never as a proven game exit.
     """
 
-    VERSION = 1
+    VERSION = 2
     RECONNECT_GRACE_SECONDS = 120
 
     def __init__(self, path: Path, limit: int = 500):
@@ -59,8 +59,9 @@ class GameplaySessionStore:
         copied = dict(session)
         copied["phase_seconds"] = dict(session.get("phase_seconds", {}))
         copied["phase_counts"] = dict(session.get("phase_counts", {}))
-        copied["difficulty_history"] = list(session.get("difficulty_history", []))
-        copied["level_history"] = list(session.get("level_history", []))
+        copied["difficulty_history"] = [dict(item) for item in session.get("difficulty_history", [])]
+        copied["level_history"] = [dict(item) for item in session.get("level_history", [])]
+        copied["celestial_encounter_history"] = [dict(item) for item in session.get("celestial_encounter_history", [])]
         copied["events"] = [dict(event) for event in session.get("events", [])]
         return copied
 
@@ -145,6 +146,14 @@ class GameplaySessionStore:
             "difficulty": self._difficulty,
             "difficulty_history": [{"timestamp": now, "value": self._difficulty}],
             "level_history": [{"timestamp": now, "value": self._level}],
+            "min_level": self._level,
+            "max_level": self._level,
+            "celestial_encounter_history": [],
+            "celestial_fight_count": 0,
+            "celestial_fight_seconds": 0.0,
+            "celestial_fight_active": False,
+            "celestial_fight_started_at": None,
+            "celestial_fight_started_epoch": None,
             "phase_seconds": {phase: 0.0 for phase in PHASES},
             "phase_counts": {phase: 0 for phase in PHASES},
             "last_phase": None,
@@ -160,6 +169,7 @@ class GameplaySessionStore:
         if self._active is None:
             return
         self._accumulate_phase(now_epoch)
+        self._close_celestial_fight(now_epoch, confirmed=False)
         self._active["active"] = False
         self._active["complete"] = bool(complete)
         self._active["end_reason"] = reason
@@ -254,6 +264,8 @@ class GameplaySessionStore:
                 now = _now_iso()
                 self._active["current_level"] = level
                 self._active["end_level"] = level
+                self._active["min_level"] = min(int(self._active.get("min_level", level)), level)
+                self._active["max_level"] = max(int(self._active.get("max_level", level)), level)
                 self._active["level_history"].append({"timestamp": now, "value": level})
                 self._active["in_final_stand"] = False
                 self._event("Level changed", f"Level {previous} → Level {level}", now)
@@ -306,6 +318,62 @@ class GameplaySessionStore:
             self._active["in_final_stand"] = True
             self._active["final_stand_entries"] += 1
             self._event("Final Stand entered", identifier)
+            self._save_locked()
+
+    def on_celestial_encounter(self, encounter: int, details: str = "") -> None:
+        if type(encounter) is not int or not 1 <= encounter <= 5:
+            return
+        with self._lock:
+            if self._active is None:
+                return
+            history = self._active.setdefault("celestial_encounter_history", [])
+            if history and history[-1].get("value") == encounter:
+                return
+            now = _now_iso()
+            history.append({"timestamp": now, "value": encounter, "details": str(details)[:240]})
+            self._event("Celestial encounter detected", f"Encounter {encounter} · {details}", now)
+            self._save_locked()
+
+    def _close_celestial_fight(self, now_epoch: float | None = None, confirmed: bool = True) -> None:
+        if self._active is None or not self._active.get("celestial_fight_active"):
+            return
+        import time
+        end = time.time() if now_epoch is None else now_epoch
+        started = self._active.get("celestial_fight_started_epoch")
+        if started is not None:
+            elapsed = max(0.0, end - float(started))
+            self._active["celestial_fight_seconds"] = round(
+                float(self._active.get("celestial_fight_seconds", 0.0)) + elapsed, 2
+            )
+        self._active["celestial_fight_active"] = False
+        self._active["celestial_fight_started_at"] = None
+        self._active["celestial_fight_started_epoch"] = None
+        if not confirmed:
+            self._event("Celestial fight timing ended", "Fight end was not confirmed")
+
+    def on_celestial_fight(self, active: bool | None, details: str = "", now_epoch: float | None = None) -> None:
+        with self._lock:
+            if self._active is None:
+                return
+            if active is True:
+                if self._active.get("celestial_fight_active"):
+                    return
+                import time
+                started_epoch = time.time() if now_epoch is None else now_epoch
+                self._active["celestial_fight_active"] = True
+                self._active["celestial_fight_count"] = int(self._active.get("celestial_fight_count", 0)) + 1
+                self._active["celestial_fight_started_at"] = _now_iso()
+                self._active["celestial_fight_started_epoch"] = started_epoch
+                self._event("Celestial fight started", details or "Fight start marker detected")
+            elif active is False:
+                if not self._active.get("celestial_fight_active"):
+                    return
+                self._close_celestial_fight(now_epoch, confirmed=True)
+                self._event("Celestial fight ended", details or "Fight end marker detected")
+            else:
+                if not self._active.get("celestial_fight_active"):
+                    return
+                self._close_celestial_fight(now_epoch, confirmed=False)
             self._save_locked()
 
     def on_event(self, event: str, details: str = "") -> None:
