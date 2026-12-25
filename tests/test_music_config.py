@@ -54,6 +54,17 @@ class ScenarioMusicConfigTests(unittest.TestCase):
         self.assertIsNone(rules[0]["exclude_conditions"]["celestial_encounter"])
         self.assertEqual(rules[0]["exclude_conditions"]["celestial_fight"], "any")
 
+    def test_lobby_phase_and_include_lobby_setting_are_preserved(self):
+        rules = validate_config({"music_rules": [
+            {"id": "any-lobby", "name": "Any", "audio_path": "any.mp3",
+             "phase": "any", "include_lobby": True},
+            {"id": "only-lobby", "name": "Lobby", "audio_path": "lobby.mp3",
+             "phase": "Lobby"},
+        ]})["music_rules"]
+        self.assertTrue(rules[0]["include_lobby"])
+        self.assertEqual(rules[1]["phase"], "Lobby")
+        self.assertFalse(rules[1]["include_lobby"])
+
     def test_invalid_and_duplicate_rules_are_discarded(self):
         base = {
             "id": "same",
