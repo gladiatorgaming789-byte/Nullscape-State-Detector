@@ -171,6 +171,9 @@ class RobloxLogMonitor:
                 if level is not None and level != self.status.current_level:
                     previous = self.status.current_level
                     self.status.current_level = level
+                    self.status.last_match = None
+                    self.status.last_match_time = None
+                    self._last_music_key = None
                     self.callback("level", level)
                     detections.append(f"Level: {previous if previous is not None else 'unknown'} → {level}")
                 difficulty = parse_bloxstrap_difficulty(line)
