@@ -123,6 +123,16 @@ class JustPlaybackPlayerTests(unittest.TestCase):
             time.sleep(0.005)
         self.assertEqual(playback.volume, 0.25)
 
+    def test_seek_clamps_to_duration_and_rejects_invalid_values(self):
+        self.player.play(str(self.audio))
+        playback = FakePlayback.instances[-1]
+        self.player.seek(999_999)
+        self.assertEqual(playback.seek_calls[-1], 123.5)
+        with self.assertRaises(ValueError):
+            self.player.seek(-1)
+        with self.assertRaises(ValueError):
+            self.player.seek(True)
+
     def test_replacing_track_closes_outgoing_deck(self):
         self.player.play(str(self.audio))
         outgoing = FakePlayback.instances[-1]
