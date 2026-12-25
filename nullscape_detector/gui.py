@@ -28,6 +28,9 @@ class DetectorApp:
         self.config = load_config()
         self.events: queue.Queue = queue.Queue()
         self.debug_entries = deque(maxlen=1500)
+        self._debug_revision = 0
+        self._debug_rendered_revision = -1
+        self._debug_last_summary = None
         self._debug_paused = False
         self._debug_window = None
         self._debug_tree = None
@@ -191,7 +194,10 @@ class DetectorApp:
                 elif kind == "level":
                     previous_level = self.engine.state.level
                     was_in_final_stand = self.engine.state.in_final_stand
-                    self.engine.update_level(value)
+                    if value is None:
+                        self.engine.reset_session()
+                    else:
+                        self.engine.update_level(value)
                     self._append_debug_entry({"category": "State", "message": self.engine.state.last_transition_reason, "line": ""})
                     if value is not None:
                         self.sessions.on_level(value)
@@ -276,6 +282,7 @@ class DetectorApp:
             "message": str(entry.get("message", ""))[:300],
             "line": str(entry.get("line", ""))[:500],
         })
+        self._debug_revision += 1
 
     def open_debug_console(self):
         if self._debug_window is not None and self._debug_window.winfo_exists():
@@ -299,6 +306,7 @@ class DetectorApp:
                                   values=("All", "Detection", "State", "Trace", "Connection", "Warning"),
                                   state="readonly", width=14)
         filter_box.pack(side="left", padx=(6, 12))
+        filter_box.bind("<<ComboboxSelected>>", lambda _event: self._debug_filter_changed())
         pause_button = ttk.Button(controls, text="Pause display")
         pause_button.configure(command=lambda: self._toggle_debug_pause(pause_button))
         pause_button.pack(side="left")
@@ -319,6 +327,10 @@ class DetectorApp:
         window.protocol("WM_DELETE_WINDOW", self._close_debug_console)
         self._refresh_debug_console()
 
+    def _debug_filter_changed(self):
+        self._debug_rendered_revision = -1
+        self._refresh_debug_console()
+
     def _toggle_debug_pause(self, button):
         self._debug_paused = not self._debug_paused
         button.configure(text="Resume display" if self._debug_paused else "Pause display")
@@ -327,6 +339,7 @@ class DetectorApp:
 
     def _clear_debug_console(self):
         self.debug_entries.clear()
+        self._debug_revision += 1
         self._refresh_debug_console()
 
     def _close_debug_console(self):
@@ -337,6 +350,7 @@ class DetectorApp:
         self._debug_summary = None
         self._debug_filter = None
         self._debug_paused = False
+        self._debug_rendered_revision = -1
 
     def _export_debug_console(self):
         destination = filedialog.asksaveasfilename(
@@ -363,13 +377,16 @@ class DetectorApp:
             return
         state = self.engine.state
         monitor = self.log_monitor.status
-        self._debug_summary.set(
+        summary = (
             f"Phase: {state.phase}   |   Final Stand: {'YES' if state.in_final_stand else 'NO'}   |   "
             f"Level: {state.level}   |   Difficulty: {getattr(self, '_current_difficulty', None) or '—'}   |   "
             f"Celestial: {self._celestial_encounter or '—'} / {'FIGHT' if self._celestial_fight_active else 'not fighting'}   |   "
             f"Log lines processed: {monitor.lines_processed}   |   Backlog: {monitor.pending_lines}   |   Poll: {self.log_monitor.poll_seconds:.2f}s"
         )
-        if self._debug_tree is None:
+        if summary != self._debug_last_summary:
+            self._debug_summary.set(summary)
+            self._debug_last_summary = summary
+        if self._debug_tree is None or self._debug_revision == self._debug_rendered_revision:
             return
         selected = self._debug_filter.get() if self._debug_filter is not None else "All"
         entries = [item for item in self.debug_entries if selected == "All" or item["category"] == selected]
@@ -380,6 +397,7 @@ class DetectorApp:
         children = self._debug_tree.get_children()
         if children:
             self._debug_tree.see(children[-1])
+        self._debug_rendered_revision = self._debug_revision
 
     def _record_event(self, category, event, details=""):
         try:
@@ -421,6 +439,7 @@ class DetectorApp:
         if self._active_session_id:
             self._end_log_session("Roblox log session changed")
         import uuid
+        self.engine.reset_session()
         self._active_session_id = session_token or uuid.uuid4().hex
         self._active_log_path = normalized
         self._active_log_token = session_token
@@ -438,6 +457,7 @@ class DetectorApp:
         if self._active_session_id:
             self.sessions.on_log_disconnected(reason)
             self._record_event("Connection", reason, self._active_log_path or "")
+        self.engine.reset_session()
         self._active_session_id = None
         self._active_log_path = None
         self._active_log_token = None
