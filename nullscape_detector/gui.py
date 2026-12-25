@@ -748,7 +748,7 @@ class DetectorApp:
         if rule is None:
             self.now_playing.set("No automatic track selected")
             self.playback_progress.set("—")
-            self.seek_scale.configure(to=1)
+            self.seek_scale.configure(to=1, state="disabled")
             self.seek_position.set(0)
             self.seek_hint.set("Seeking is available for built-in audio playback.")
             return
@@ -763,13 +763,13 @@ class DetectorApp:
             position = duration = None
         if position is None or duration is None:
             self.playback_progress.set("Time position unavailable for external playback")
-            self.seek_scale.configure(to=1)
+            self.seek_scale.configure(to=1, state="disabled")
             self.seek_hint.set("Seeking is unavailable while using the external VLC fallback.")
         else:
             duration = max(1, int(duration))
             position = max(0, min(int(position), duration))
             self.playback_progress.set(f"{self._format_audio_time(position)} / {self._format_audio_time(duration)}")
-            self.seek_scale.configure(to=duration)
+            self.seek_scale.configure(to=duration, state="normal")
             if not self._seek_dragging:
                 self.seek_position.set(position)
             self.seek_hint.set("Drag the timeline, then release to seek.")
