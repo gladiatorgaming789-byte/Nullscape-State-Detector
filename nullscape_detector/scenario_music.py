@@ -101,6 +101,7 @@ class ScenarioMusicManager:
         self._playing_rule_id = None
         self._lock = threading.RLock()
         self.history: list[dict] = []
+        self._last_conflict_ids: tuple[str, ...] = ()
 
     @property
     def playing_rule_id(self):
@@ -201,6 +202,7 @@ class ScenarioMusicManager:
             self.rules = [dict(rule) for rule in rules]
             self._matched_rule_id = None
             self._last_signature = None
+            self._last_conflict_ids = ()
             self._record("rules", "Music rules updated")
             self._notify("Rules updated · waiting for a matching scenario")
 
@@ -216,11 +218,13 @@ class ScenarioMusicManager:
             selected = matches[0] if matches else None
             match = next((r for r in self.rules if selected and str(r.get("id")) == selected["id"]), None)
             next_id = str(match.get("id")) if match else None
-            if len(matches) > 1:
+            conflict_ids = tuple(item["id"] for item in matches) if len(matches) > 1 else ()
+            if conflict_ids and conflict_ids != self._last_conflict_ids:
                 names = ", ".join(item["name"] for item in matches)
                 message = f"{len(matches)} rules matched; priority selected {matches[0]['name']}. Matches: {names}"
                 self._record("conflict", message, next_id)
                 self._notify(message)
+            self._last_conflict_ids = conflict_ids
             if next_id == self._matched_rule_id:
                 return
             previous = next((r for r in self.rules if str(r.get("id")) == self._matched_rule_id), None)
