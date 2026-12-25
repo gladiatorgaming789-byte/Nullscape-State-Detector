@@ -25,7 +25,7 @@ class DetectorApp:
     def __init__(self):
         self.root = tk.Tk()
         self.root.title("Nullscape State Detector")
-        self.root.geometry("1120x760")
+        self.root.geometry("1120x790")
         self.root.minsize(860, 640)
         self.config = load_config()
         self.events: queue.Queue = queue.Queue()
@@ -151,6 +151,7 @@ class DetectorApp:
         ttk.Label(music_frame, textvariable=self.playback_progress, style="Muted.TLabel").pack(anchor="w")
         ttk.Label(music_frame, textvariable=self.scenario_music_status,
                   style="Muted.TLabel").pack(anchor="w", pady=(3, 0))
+        ttk.Button(music_frame, text="Manage music rules", command=self.open_music_rules).pack(anchor="w", pady=(8, 0))
         music_controls = ttk.Frame(music_frame)
         music_controls.pack(fill="x", pady=(9, 0))
         ttk.Button(music_controls, text="Pause music", command=self.pause_music).pack(side="left")
@@ -303,6 +304,10 @@ class DetectorApp:
         self.root.bind("<Control-comma>", lambda _event: self.open_settings())
         self.root.bind("<Control-Shift-d>", lambda _event: self.open_debug_console())
         self.root.bind("<Control-Shift-D>", lambda _event: self.open_debug_console())
+        self.root.bind("<Control-1>", lambda _event: self.pages.select(self.dashboard_page))
+        self.root.bind("<Control-2>", lambda _event: self.pages.select(self.music_page))
+        self.root.bind("<Control-3>", lambda _event: self.pages.select(self.activity_page))
+        self.root.bind("<Control-4>", lambda _event: self.pages.select(self.tools_page))
 
     def _status_card(self, parent, title, initial):
         index = self._status_card_count
