@@ -339,6 +339,7 @@ class ScenarioMusicManager:
             self._last_signature = None
             self._last_conflict_ids = ()
             self._manual_stop_signature = None
+            self._saved_positions_ms.clear()
             self._record("rules", "Music rules updated")
             self._notify("Rules updated · waiting for a matching scenario")
 
