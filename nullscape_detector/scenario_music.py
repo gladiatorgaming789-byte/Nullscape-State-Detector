@@ -149,6 +149,10 @@ class JustPlaybackPlayer:
             self._launch_vlc_locked(stream, resolved, loop, initial_volume, exc)
 
     def _fade(self, stream, start, target, close_when_done=False):
+        if stream.get("external"):
+            if close_when_done:
+                self._close_stream_locked(stream)
+            return
         start = stream["volume"]
         stream["token"] += 1
         token = stream["token"]
@@ -164,9 +168,6 @@ class JustPlaybackPlayer:
                     with self._lock:
                         if self._closed or token != stream["token"] or not stream["opened"]:
                             return
-                        if stream.get("external"):
-                            # VLC does not expose reliable per-process volume control here.
-                            continue
                         playback = stream.get("playback")
                         if playback is None:
                             return
