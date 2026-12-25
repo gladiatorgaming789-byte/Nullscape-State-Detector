@@ -159,9 +159,11 @@ class WindowsMciPlayer:
                         "MCI could not play this file, and VLC fallback is enabled but VLC was not found. "
                         "Install VLC or select vlc.exe in Settings."
                     ) from exc
-                command = [executable, "--intf", "dummy", "--qt-start-minimized", "--no-video"]
+                command = [executable, "--qt-start-minimized", "--no-video", "--no-one-instance"]
                 if loop:
                     command.append("--loop")
+                else:
+                    command.append("--play-and-exit")
                 command.append(resolved)
                 try:
                     process = subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
@@ -184,6 +186,10 @@ class WindowsMciPlayer:
             raise
 
     def _fade(self, stream, start, target, close_when_done=False):
+        if stream.get("external"):
+            if close_when_done:
+                self._close_stream_locked(stream)
+            return
         start = stream["volume"]
         stream["token"] += 1
         token = stream["token"]
