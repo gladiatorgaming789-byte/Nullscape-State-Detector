@@ -579,7 +579,6 @@ class DetectorApp:
         self._scenario_snapshot = snapshot
         self.scenario_value.set(snapshot.label)
         if changed_fields:
-            previous = self.scenario_engine.current
             self._append_debug_entry({
                 "category": "State",
                 "message": "Combined scenario changed: " + ", ".join(changed_fields),
@@ -915,7 +914,7 @@ class DetectorApp:
                 f"Difficulty: {item.get('difficulty', '—')}",
                 f"Final Stand entries: {item.get('final_stand_entries', 0)}",
                 f"Celestial fights: {item.get('celestial_fight_count', 0)}",
-                f"Celestial fight time: {int(item.get('celestial_fight_seconds', 0))}s",
+                f"Celestial fight time: {int(item.get('celestial_fight_seconds', 0) + (max(0.0, time.time() - float(item['celestial_fight_started_epoch'])) if item.get('active') and item.get('celestial_fight_active') and item.get('celestial_fight_started_epoch') is not None else 0.0))}s",
                 "",
                 "TIME IN PHASES",
             ]
