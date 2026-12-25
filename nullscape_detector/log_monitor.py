@@ -29,10 +29,10 @@ class RobloxLogMonitor:
     QUIET_AFTER_SECONDS = 20.0
     MAX_LINES_PER_POLL = 10
 
-    def __init__(self, folders: list[str], callback: Callable[[str, object], None], poll_seconds: float = 0.6):
+    def __init__(self, folders: list[str], callback: Callable[[str, object], None], poll_seconds: float = 0.1):
         self.folders = list(folders)
         self.callback = callback
-        self.poll_seconds = max(0.2, poll_seconds)
+        self.poll_seconds = max(0.1, poll_seconds)
         self.status = LogStatus()
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
