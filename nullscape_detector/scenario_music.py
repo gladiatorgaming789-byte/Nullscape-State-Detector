@@ -89,27 +89,109 @@ class WindowsMciPlayer:
 
 
 class ScenarioMusicManager:
-    """Evaluate configured rules and start tracks only on scenario entry."""
+    """Priority-based scenario rules with explanations and a bounded playback audit."""
+    HISTORY_LIMIT = 200
 
-    def __init__(
-        self,
-        rules: list[dict],
-        player: AudioPlayer,
-        on_status: Callable[[str], None] | None = None,
-    ) -> None:
+    def __init__(self, rules: list[dict], player: AudioPlayer, on_status: Callable[[str], None] | None = None) -> None:
         self.rules = [dict(rule) for rule in rules]
         self.player = player
         self.on_status = on_status
-        self._last_signature: tuple | None = None
-        self._matched_rule_id: str | None = None
-        self._playing_rule_id: str | None = None
+        self._last_signature = None
+        self._matched_rule_id = None
+        self._playing_rule_id = None
         self._lock = threading.RLock()
+        self.history: list[dict] = []
 
     @property
-    def playing_rule_id(self) -> str | None:
+    def playing_rule_id(self):
         return self._playing_rule_id
 
-    def set_rules(self, rules: list[dict]) -> None:
+    def _record(self, event: str, message: str, rule_id: str | None = None) -> None:
+        import datetime
+        self.history.append({"timestamp": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"),
+                             "event": event, "message": message, "rule_id": rule_id})
+        del self.history[:-self.HISTORY_LIMIT]
+
+    @staticmethod
+    def _condition_results(rule, connected, in_final_stand, difficulty, phase, level, encounter, fight):
+        checks = []
+        if rule.get("final_stand", "any") != "any":
+            checks.append(("Final Stand", in_final_stand == (rule["final_stand"] == "yes")))
+        if str(rule.get("difficulty", "")).strip():
+            wanted = str(rule["difficulty"]).strip()
+            checks.append((f"Difficulty = {wanted}", (difficulty or "").casefold() == wanted.casefold()))
+        if rule.get("phase", "any") != "any":
+            checks.append((f"Phase = {rule['phase']}", phase == rule["phase"]))
+        if rule.get("min_level") is not None or rule.get("max_level") is not None:
+            ok = level is not None
+            if rule.get("min_level") is not None:
+                ok = ok and level >= rule["min_level"]
+            if rule.get("max_level") is not None:
+                ok = ok and level <= rule["max_level"]
+            checks.append(("Level range", bool(ok)))
+        if rule.get("celestial_encounter") is not None:
+            checks.append((f"Celestial encounter = {rule['celestial_encounter']}", encounter == rule["celestial_encounter"]))
+        if rule.get("celestial_fight", "any") != "any":
+            checks.append(("Celestial fight", fight == (rule["celestial_fight"] == "yes")))
+
+        results = [ok for _, ok in checks]
+        mode = rule.get("match_mode", "all")
+        condition_match = (any(results) if mode == "any" else all(results)) if results else True
+        passed = [name for name, ok in checks if ok]
+        failed = [name for name, ok in checks if not ok]
+
+        exclusions = rule.get("exclude_conditions", {})
+        if not isinstance(exclusions, dict):
+            exclusions = {}
+        excluded = []
+        ex_final = exclusions.get("final_stand")
+        if ex_final in ("yes", "no") and in_final_stand == (ex_final == "yes"):
+            excluded.append("Excluded by Final Stand condition")
+        ex_difficulty = exclusions.get("difficulty")
+        if isinstance(ex_difficulty, str) and ex_difficulty.strip() and (difficulty or "").casefold() == ex_difficulty.strip().casefold():
+            excluded.append(f"Excluded difficulty: {ex_difficulty.strip()}")
+        ex_phase = exclusions.get("phase")
+        if isinstance(ex_phase, str) and ex_phase != "any" and phase == ex_phase:
+            excluded.append(f"Excluded phase: {ex_phase}")
+        ex_encounter = exclusions.get("celestial_encounter")
+        if type(ex_encounter) is int and encounter == ex_encounter:
+            excluded.append(f"Excluded Celestial encounter: {ex_encounter}")
+        ex_fight = exclusions.get("celestial_fight")
+        if ex_fight in ("yes", "no") and fight == (ex_fight == "yes"):
+            excluded.append("Excluded Celestial fight state")
+
+        if not connected:
+            failed.append("Roblox is disconnected")
+        if rule.get("enabled", True) is False:
+            failed.append("Rule is disabled")
+        if not str(rule.get("audio_path", "")).strip():
+            failed.append("No audio file configured")
+        failed.extend(excluded)
+        matched = bool(connected and rule.get("enabled", True) and str(rule.get("audio_path", "")).strip()
+                       and condition_match and not excluded)
+        return matched, passed, failed
+
+    @classmethod
+    def _matches(cls, rule, connected, in_final_stand, difficulty, phase, level, encounter=None, fight=False):
+        return cls._condition_results(rule, connected, in_final_stand, difficulty, phase, level, encounter, fight)[0]
+
+    def explain(self, connected, in_final_stand, difficulty, phase, level, encounter=None, fight=False, rule_id=None):
+        result = []
+        for order, rule in enumerate(self.rules):
+            if rule_id is not None and str(rule.get("id")) != str(rule_id):
+                continue
+            matched, passed, failed = self._condition_results(rule, connected, in_final_stand,
+                                                               difficulty, phase, level, encounter, fight)
+            try:
+                priority = int(rule.get("priority", 0))
+            except (TypeError, ValueError):
+                priority = 0
+            result.append({"id": str(rule.get("id", "")), "name": rule.get("name", "Unnamed"),
+                           "priority": priority, "matched": matched, "passed": passed,
+                           "failed": failed, "order": order})
+        return result
+
+    def set_rules(self, rules):
         with self._lock:
             try:
                 self.player.stop()
@@ -119,87 +201,54 @@ class ScenarioMusicManager:
             self.rules = [dict(rule) for rule in rules]
             self._matched_rule_id = None
             self._last_signature = None
+            self._record("rules", "Music rules updated")
             self._notify("Rules updated · waiting for a matching scenario")
 
-    @staticmethod
-    def _matches(rule: dict, connected: bool, in_final_stand: bool, difficulty: str | None, phase: str | None, level: int | None, encounter: int | None = None, fight: bool = False) -> bool:
-        if not connected or not rule.get("enabled", True):
-            return False
-        final_stand = rule.get("final_stand", "any")
-        if final_stand == "yes" and not in_final_stand:
-            return False
-        if final_stand == "no" and in_final_stand:
-            return False
-        wanted_encounter = rule.get("celestial_encounter")
-        if wanted_encounter is not None and encounter != wanted_encounter:
-            return False
-        wanted_fight = rule.get("celestial_fight", "any")
-        if wanted_fight == "yes" and not fight:
-            return False
-        if wanted_fight == "no" and fight:
-            return False
-        wanted_difficulty = str(rule.get("difficulty", "")).strip()
-        if wanted_difficulty and (difficulty or "").casefold() != wanted_difficulty.casefold():
-            return False
-        wanted_phase = rule.get("phase", "any")
-        if wanted_phase != "any" and phase != wanted_phase:
-            return False
-        minimum = rule.get("min_level")
-        maximum = rule.get("max_level")
-        if minimum is not None or maximum is not None:
-            if level is None:
-                return False
-            if minimum is not None and level < minimum:
-                return False
-            if maximum is not None and level > maximum:
-                return False
-        return bool(str(rule.get("audio_path", "")).strip())
-
-    def update(
-        self,
-        in_final_stand: bool,
-        difficulty: str | None,
-        phase: str | None,
-        connected: bool = True,
-        level: int | None = None,
-        encounter: int | None = None,
-        fight: bool = False,
-    ) -> None:
+    def update(self, in_final_stand, difficulty, phase, connected=True, level=None, encounter=None, fight=False):
         signature = (bool(connected), bool(in_final_stand), difficulty, phase, level, encounter, bool(fight))
         with self._lock:
             if signature == self._last_signature:
                 return
             self._last_signature = signature
-            match = next(
-                (rule for rule in self.rules if self._matches(rule, *signature)),
-                None,
-            )
+            explanations = self.explain(*signature)
+            matches = sorted((item for item in explanations if item["matched"]),
+                             key=lambda item: (-item["priority"], item["order"]))
+            selected = matches[0] if matches else None
+            match = next((r for r in self.rules if selected and str(r.get("id")) == selected["id"]), None)
             next_id = str(match.get("id")) if match else None
+            if len(matches) > 1:
+                names = ", ".join(item["name"] for item in matches)
+                message = f"{len(matches)} rules matched; priority selected {matches[0]['name']}. Matches: {names}"
+                self._record("conflict", message, next_id)
+                self._notify(message)
             if next_id == self._matched_rule_id:
                 return
-            previous = next(
-                (rule for rule in self.rules if str(rule.get("id")) == self._matched_rule_id),
-                None,
-            )
+            previous = next((r for r in self.rules if str(r.get("id")) == self._matched_rule_id), None)
             self._matched_rule_id = next_id
             if match is not None:
                 try:
                     self.player.play(str(match["audio_path"]), loop=bool(match.get("loop", True)))
                 except Exception as exc:
                     self._playing_rule_id = None
+                    self._record("error", str(exc), next_id)
                     self._notify(f"Music rule '{match.get('name', 'Unnamed')}' failed: {exc}")
                     return
                 self._playing_rule_id = next_id
-                self._notify(f"Playing: {match.get('name') or Path(match['audio_path']).name}")
+                message = f"Playing: {match.get('name') or Path(match['audio_path']).name}"
+                self._record("play", message, next_id)
+                if len(matches) <= 1:
+                    self._notify(message)
             elif previous and previous.get("stop_on_exit", True):
                 try:
                     self.player.stop()
                     self._playing_rule_id = None
+                    self._record("stop", "Scenario ended · music stopped", str(previous.get("id")))
                     self._notify("Scenario ended · music stopped")
                 except Exception as exc:
+                    self._record("error", f"Could not stop scenario music: {exc}", str(previous.get("id")))
                     self._notify(f"Could not stop scenario music: {exc}")
 
-    def stop(self) -> None:
+    def stop(self):
         with self._lock:
             try:
                 self.player.stop()
@@ -207,8 +256,9 @@ class ScenarioMusicManager:
                 self._playing_rule_id = None
                 self._matched_rule_id = None
                 self._last_signature = None
+                self._record("stop", "Playback stopped")
                 self._notify("Playback stopped")
 
-    def _notify(self, message: str) -> None:
+    def _notify(self, message):
         if self.on_status:
             self.on_status(message)
