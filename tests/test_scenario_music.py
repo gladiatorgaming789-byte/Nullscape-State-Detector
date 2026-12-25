@@ -194,6 +194,27 @@ class ScenarioMusicTests(unittest.TestCase):
         self.assertEqual(manager.playing_rule_id, selected)
         self.assertEqual(manager.history[-1]["event"], "preview")
 
+    def test_preview_uses_isolated_preview_channel_when_supported(self):
+        class PreviewPlayer(FakePlayer):
+            def __init__(self):
+                super().__init__()
+                self.previews = []
+                self.preview_volumes = []
+            def preview(self, path):
+                self.previews.append(path)
+            def set_preview_volume(self, value):
+                self.preview_volumes.append(value)
+
+        player = PreviewPlayer()
+        manager = ScenarioMusicManager([rule()], player)
+        manager.update(True, "Extreme", None)
+        manager.preview("sample.wav")
+        manager.set_preview_volume(1300)
+        self.assertEqual(player.played, [rule()["audio_path"]])
+        self.assertEqual(player.previews, ["sample.wav"])
+        self.assertEqual(player.preview_volumes, [1000])
+        self.assertEqual(manager.playing_rule_id, "extreme-final")
+
     def test_transport_controls_delegate_to_player_and_volume_is_clamped(self):
         class ControllablePlayer(FakePlayer):
             def __init__(self):
