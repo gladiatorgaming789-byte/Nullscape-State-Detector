@@ -100,7 +100,7 @@ class ScenarioMusicManager:
         self.rules = [dict(rule) for rule in rules]
         self.player = player
         self.on_status = on_status
-        self._last_signature: tuple[bool, bool, str | None, str | None, int | None] | None = None
+        self._last_signature: tuple | None = None
         self._matched_rule_id: str | None = None
         self._playing_rule_id: str | None = None
         self._lock = threading.RLock()
@@ -122,13 +122,21 @@ class ScenarioMusicManager:
             self._notify("Rules updated · waiting for a matching scenario")
 
     @staticmethod
-    def _matches(rule: dict, connected: bool, in_final_stand: bool, difficulty: str | None, phase: str | None, level: int | None) -> bool:
+    def _matches(rule: dict, connected: bool, in_final_stand: bool, difficulty: str | None, phase: str | None, level: int | None, encounter: int | None = None, fight: bool = False) -> bool:
         if not connected or not rule.get("enabled", True):
             return False
         final_stand = rule.get("final_stand", "any")
         if final_stand == "yes" and not in_final_stand:
             return False
         if final_stand == "no" and in_final_stand:
+            return False
+        wanted_encounter = rule.get("celestial_encounter")
+        if wanted_encounter is not None and encounter != wanted_encounter:
+            return False
+        wanted_fight = rule.get("celestial_fight", "any")
+        if wanted_fight == "yes" and not fight:
+            return False
+        if wanted_fight == "no" and fight:
             return False
         wanted_difficulty = str(rule.get("difficulty", "")).strip()
         if wanted_difficulty and (difficulty or "").casefold() != wanted_difficulty.casefold():
@@ -154,8 +162,10 @@ class ScenarioMusicManager:
         phase: str | None,
         connected: bool = True,
         level: int | None = None,
+        encounter: int | None = None,
+        fight: bool = False,
     ) -> None:
-        signature = (bool(connected), bool(in_final_stand), difficulty, phase, level)
+        signature = (bool(connected), bool(in_final_stand), difficulty, phase, level, encounter, bool(fight))
         with self._lock:
             if signature == self._last_signature:
                 return
