@@ -485,6 +485,9 @@ class DetectorApp:
                 self._append_debug_entry({"category": "State", "message": f"{source.title()} signal expired; stale value cleared", "line": ""})
             if "pixel" in expired:
                 self.phase_value.set(self.engine.state.phase)
+                if self._last_recorded_phase is not None:
+                    self._record_event("Phase", "Returned to Lobby", f"{self._last_recorded_phase} → Lobby (pixel signal stale)")
+                    self._last_recorded_phase = None
             if "level" in expired:
                 self.level_value.set(self.engine.state.level)
                 if not self.engine.state.in_final_stand:
@@ -706,6 +709,7 @@ class DetectorApp:
         self.phase_value.set(LOBBY_PHASE)
         self._active_log_path = normalized
         self._active_log_token = session_token
+        self._last_recorded_phase = None
         self._current_difficulty = None
         self._celestial_encounter = None
         self.difficulty_value.set("Not detected")
@@ -725,6 +729,7 @@ class DetectorApp:
         self._active_session_id = None
         self._active_log_path = None
         self._active_log_token = None
+        self._last_recorded_phase = None
         self._current_difficulty = None
         self.difficulty_value.set("Not detected")
         self._celestial_fight_active = False
@@ -935,6 +940,8 @@ class DetectorApp:
                 conditions.append(f"Phase: {rule['phase']}")
             elif rule.get("include_lobby", False):
                 conditions.append("Lobby included")
+            else:
+                conditions.append("Lobby excluded")
             minimum, maximum = rule.get("min_level"), rule.get("max_level")
             if minimum is not None or maximum is not None:
                 if minimum is not None and maximum is not None:
