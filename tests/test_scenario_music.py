@@ -65,6 +65,34 @@ class ScenarioMusicTests(unittest.TestCase):
         manager.update(True, "Extreme", None, connected=True)
         self.assertEqual(player.played, [rule()["audio_path"]])
 
+    def test_any_phase_excludes_lobby_unless_explicitly_included(self):
+        player = FakePlayer()
+        configured = rule(final_stand="any", difficulty="", phase="any")
+        manager = ScenarioMusicManager([configured], player)
+        manager.update(False, None, "Lobby")
+        self.assertEqual(player.played, [])
+        explanation = manager.explain(False, False, None, "Lobby", None)
+        self.assertTrue(any("Lobby excluded" in item for item in explanation[0]["failed"]))
+
+        included = dict(configured, include_lobby=True)
+        manager.set_rules([included])
+        manager.update(False, None, "Lobby")
+        self.assertEqual(player.played, [included["audio_path"]])
+
+    def test_any_match_cannot_bypass_lobby_exclusion(self):
+        player = FakePlayer()
+        configured = rule(match_mode="any", final_stand="yes", difficulty="Extreme", phase="any")
+        manager = ScenarioMusicManager([configured], player)
+        manager.update(True, "Extreme", "Lobby")
+        self.assertEqual(player.played, [])
+
+    def test_explicit_lobby_phase_matches(self):
+        player = FakePlayer()
+        configured = rule(final_stand="any", difficulty="", phase="Lobby")
+        manager = ScenarioMusicManager([configured], player)
+        manager.update(False, None, "Lobby")
+        self.assertEqual(player.played, [configured["audio_path"]])
+
     def test_phase_condition_and_rule_priority(self):
         player = FakePlayer()
         first = rule("regular", phase="Regular Round", audio_path="regular.wav")
