@@ -133,6 +133,13 @@ class DetectorApp:
         self.music_volume = tk.IntVar(value=700)
         ttk.Scale(music_controls, from_=0, to=1000, variable=self.music_volume,
                   command=self._change_music_volume, length=110).pack(side="left")
+        ttk.Label(music_controls, text="Fade ms").pack(side="left", padx=(10, 5))
+        self.fade_duration = tk.StringVar(value="1200")
+        fade_input = ttk.Spinbox(music_controls, from_=0, to=5000, increment=100, width=6,
+                                 textvariable=self.fade_duration, command=self._change_fade_duration)
+        fade_input.pack(side="left")
+        fade_input.bind("<Return>", self._change_fade_duration)
+        fade_input.bind("<FocusOut>", self._change_fade_duration)
         ttk.Label(music_controls, text="Preview").pack(side="left", padx=(10, 5))
         self.preview_volume = tk.IntVar(value=500)
         ttk.Scale(music_controls, from_=0, to=1000, variable=self.preview_volume,
@@ -343,6 +350,8 @@ class DetectorApp:
                 self.celestial_encounter_value.set("Not detected")
                 self.celestial_value.set("Not detected")
             self._update_scenario_music()
+        if self.scenario_music is not None:
+            self.scenario_music.tick()
         self._refresh_debug_console()
         self.root.after(100, self._drain_events)
 
@@ -569,6 +578,15 @@ class DetectorApp:
 
     def _set_music_rule_status(self, message):
         self.scenario_music_status.set(f"Scenario music: {message}")
+
+    def _change_fade_duration(self, event=None):
+        try:
+            value = max(0, min(5000, int(self.fade_duration.get())))
+        except ValueError:
+            value = 1200
+        self.fade_duration.set(str(value))
+        if self.scenario_music is not None:
+            self.scenario_music.set_fade_ms(value)
 
     def _change_music_volume(self, value):
         if self.scenario_music is None:
