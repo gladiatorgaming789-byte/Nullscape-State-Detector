@@ -156,12 +156,12 @@ class LogMonitorSessionTests(unittest.TestCase):
     def test_difficulty_and_level_are_processed_from_same_complete_rpc_line(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "Player.log"
-            path.write_text("historical contents\\n", encoding="utf-8")
+            path.write_text("historical contents\n", encoding="utf-8")
             events = []
             monitor = RobloxLogMonitor([directory], lambda kind, value: events.append((kind, value)))
             monitor._switch_file(path)
             with path.open("a", encoding="utf-8") as handle:
-                handle.write('[FLog::CreatorOutput] [BloxstrapRPC] {"command":"SetRichPresence","data":{"details":"Nullscape - Casual Multiplayer","state":"Level 41"}}\\n')
+                handle.write('[FLog::CreatorOutput] [BloxstrapRPC] {"command":"SetRichPresence","data":{"details":"Nullscape - Casual Multiplayer","state":"Level 41"}}\n')
             monitor._read_new()
             self.assertIn(("difficulty", "Casual"), events)
             self.assertIn(("level", 41), events)
@@ -185,7 +185,7 @@ class LogMonitorSessionTests(unittest.TestCase):
     def test_partial_rpc_line_waits_for_terminator_before_detection(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "Player.log"
-            path.write_text("historical contents\\n", encoding="utf-8")
+            path.write_text("historical contents\n", encoding="utf-8")
             events = []
             monitor = RobloxLogMonitor([directory], lambda kind, value: events.append((kind, value)))
             monitor._switch_file(path)
