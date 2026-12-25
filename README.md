@@ -70,6 +70,17 @@ Use the **Replay log** button to select a saved Roblox log or text file. Replay 
 
 If Roblox is installed in a non-standard configuration, use **Settings → Add log folder**. The app does not modify Roblox files.
 
+## Main-window navigation
+
+The main window is organized into four tabs:
+
+- **Dashboard:** live phase, Final Stand, level, difficulty, Celestial state, Roblox connection, pixel calibration, and log-monitor controls.
+- **Music:** current playback status, track position, pause/resume/stop, volume, crossfade duration, preview volume, and direct access to the music-rule manager.
+- **Activity:** the live gameplay event timeline and history controls.
+- **Tools:** Settings, Music rules, Gameplay sessions, Replay log, Debug console, and Save configuration.
+
+Use **Ctrl+1** through **Ctrl+4** to switch tabs in order. Existing shortcuts remain available: **F5** starts/stops detection, **Ctrl+S** saves configuration, **Ctrl+,** opens Settings, and **Ctrl+Shift+D** opens the debugger.
+
 ## Gameplay event timeline
 
 The main window includes a live, filterable event timeline. It records:
