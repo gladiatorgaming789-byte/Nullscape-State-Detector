@@ -23,6 +23,9 @@ class LogStatus:
     current_difficulty: str | None = None
     celestial_fight: bool = False
     session_id: str | None = None
+    lines_processed: int = 0
+    pending_lines: int = 0
+    last_line: str | None = None
 
 
 class RobloxLogMonitor:
@@ -31,6 +34,7 @@ class RobloxLogMonitor:
 
     def __init__(self, folders: list[str], callback: Callable[[str, object], None], poll_seconds: float = 0.1):
         self.folders = list(folders)
+        self._folders_lock = threading.Lock()
         self.callback = callback
         self.poll_seconds = max(0.1, poll_seconds)
         self.status = LogStatus()
@@ -44,6 +48,7 @@ class RobloxLogMonitor:
         self._last_output_monotonic: float | None = None
         self._health_message: str | None = None
         self._celestial_tracker = CelestialEncounterTracker()
+        self._last_music_key: tuple[str, int | None] | None = None
 
     def start(self) -> None:
         if self._thread and self._thread.is_alive():
@@ -58,16 +63,16 @@ class RobloxLogMonitor:
             self._thread.join(timeout=1.5)
 
     def update_folders(self, folders: list[str]) -> None:
-        self.folders = list(folders)
-        self._path = None
-        self._identity = None
-        self._offset = 0
-        self._partial = ""
-        self._pending_lines.clear()
+        # The monitor thread owns its file cursor and buffers. Only replace the
+        # folder list here; never mutate those worker-owned fields from Tk.
+        with self._folders_lock:
+            self.folders = list(folders)
 
     def _find_active_log(self) -> Path | None:
         found: list[tuple[float, Path]] = []
-        for folder in self.folders:
+        with self._folders_lock:
+            folders = tuple(self.folders)
+        for folder in folders:
             try:
                 directory = Path(os.path.expandvars(folder)).expanduser()
                 if not directory.is_dir():
@@ -96,6 +101,10 @@ class RobloxLogMonitor:
         self._health_message = None
         self.status.current_level = None
         self.status.current_difficulty = None
+        self.status.lines_processed = 0
+        self.status.pending_lines = 0
+        self.status.last_line = None
+        self._last_music_key = None
         self.status.last_match = None
         self.status.last_match_time = None
         self.status.last_activity = None
@@ -114,6 +123,7 @@ class RobloxLogMonitor:
             self._offset = stat.st_size
             self.status.path = str(path)
             self.status.message = "Connected; waiting for new log output"
+            self.callback("diagnostic", {"timestamp": time.time(), "category": "Connection", "message": "Attached to active log; existing contents skipped", "line": str(path)})
             self._emit_status()
         except OSError:
             self._identity = None
@@ -151,30 +161,55 @@ class RobloxLogMonitor:
             # are skipped when a log is first attached.
             batch = self._pending_lines[:self.MAX_LINES_PER_POLL]
             del self._pending_lines[:len(batch)]
+            self.status.pending_lines = len(self._pending_lines)
             for line in batch:
+                self.status.lines_processed += 1
+                self.status.last_line = line.rstrip("\r\n")[:500]
+                detections: list[str] = []
                 level = parse_bloxstrap_level(line)
                 if level is not None and level != self.status.current_level:
+                    previous = self.status.current_level
                     self.status.current_level = level
                     self.callback("level", level)
+                    detections.append(f"Level: {previous if previous is not None else 'unknown'} → {level}")
                 difficulty = parse_bloxstrap_difficulty(line)
                 if difficulty is not None and difficulty != self.status.current_difficulty:
+                    previous = self.status.current_difficulty
                     self.status.current_difficulty = difficulty
                     self.callback("difficulty", difficulty)
+                    detections.append(f"Difficulty: {previous or 'unknown'} → {difficulty}")
                 celestial_event = self._celestial_tracker.process(line)
                 if celestial_event:
                     if celestial_event["kind"] == "encounter":
                         self.callback("celestial_stage", celestial_event)
+                        detections.append(f"Celestial encounter: {celestial_event.get('label', celestial_event.get('encounter'))}")
                     elif celestial_event["state"] == "started":
                         self.status.celestial_fight = True
                         self.callback("celestial_fight", True)
+                        detections.append("Celestial fight started")
                     else:
                         self.status.celestial_fight = False
                         self.callback("celestial_fight_end", celestial_event)
+                        detections.append("Celestial fight ended")
                 match = identify_final_stand(line)
                 if match:
+                    music_key = (match.identifier, self.status.current_level)
                     self.status.last_match = match
                     self.status.last_match_time = time.time()
-                    self.callback("music", match)
+                    if music_key == self._last_music_key:
+                        detections.append(f"Duplicate Final Stand identifier ignored: {match.identifier}")
+                    else:
+                        self._last_music_key = music_key
+                        self.callback("music", match)
+                        detections.append(f"Final Stand identifier: {match.identifier}")
+                # Keep the trace useful without recording every unrelated engine line.
+                if detections or "[FLog::CreatorOutput]" in line:
+                    self.callback("diagnostic", {
+                        "timestamp": time.time(),
+                        "category": "Detection" if detections else "Trace",
+                        "message": "; ".join(detections) if detections else "CreatorOutput line had no recognized detector event",
+                        "line": line.rstrip("\r\n")[:500],
+                    })
 
             if not chunk and not batch:
                 if self._health_message == "Log temporarily unavailable; retrying":
@@ -189,7 +224,8 @@ class RobloxLogMonitor:
                             self._health_message = message
                             self.status.message = message
                             self._emit_status()
-        except (OSError, ValueError):
+        except (OSError, ValueError) as exc:
+            self.callback("diagnostic", {"timestamp": time.time(), "category": "Warning", "message": f"Log read failed: {exc}", "line": str(path)})
             message = "Log temporarily unavailable; retrying"
             if self._health_message != message:
                 self._health_message = message
@@ -202,6 +238,7 @@ class RobloxLogMonitor:
             if active != self._path:
                 if active is None:
                     if self._path is not None:
+                        self.callback("diagnostic", {"timestamp": time.time(), "category": "Connection", "message": "No active Roblox log remains", "line": str(self._path)})
                         self.status.path = None
                         self.status.message = "No Roblox log found"
                         self.status.current_level = None
