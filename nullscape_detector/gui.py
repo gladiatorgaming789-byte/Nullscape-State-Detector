@@ -297,6 +297,7 @@ class DetectorApp:
         outer = ttk.Frame(window, padding=12)
         outer.pack(fill="both", expand=True)
         self._debug_summary = tk.StringVar(value="Waiting for detection telemetry…")
+        self._debug_last_summary = None
         ttk.Label(outer, textvariable=self._debug_summary, wraplength=1000).pack(anchor="w", pady=(0, 10))
         controls = ttk.Frame(outer)
         controls.pack(fill="x", pady=(0, 8))
@@ -351,6 +352,7 @@ class DetectorApp:
         self._debug_filter = None
         self._debug_paused = False
         self._debug_rendered_revision = -1
+        self._debug_last_summary = None
 
     def _export_debug_console(self):
         destination = filedialog.asksaveasfilename(
