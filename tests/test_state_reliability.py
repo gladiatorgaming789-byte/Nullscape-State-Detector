@@ -5,9 +5,25 @@ from pathlib import Path
 from nullscape_detector.log_monitor import RobloxLogMonitor
 from nullscape_detector.log_parser import identify_final_stand
 from nullscape_detector.state_engine import StateEngine
+from nullscape_detector.pixel_detector import PixelReading
 
 
 class ExplicitStateTransitionTests(unittest.TestCase):
+    def test_lobby_is_default_when_no_gameplay_phase_is_detected(self):
+        engine = StateEngine()
+        self.assertEqual(engine.state.phase, "Lobby")
+        reading = PixelReading(10, 10, (1, 2, 3), None, False, 100.0, "No unique color match")
+        engine.update_pixel(reading)
+        self.assertEqual(engine.state.phase, "Lobby")
+
+    def test_stale_gameplay_phase_returns_to_lobby_only_once(self):
+        engine = StateEngine()
+        engine.update_pixel(PixelReading(10, 10, (1, 2, 3), "Collapse", True, 100.0))
+        self.assertEqual(engine.state.phase, "Collapse")
+        self.assertEqual(engine.expire_stale(now=106.0), ["pixel"])
+        self.assertEqual(engine.state.phase, "Lobby")
+        self.assertEqual(engine.expire_stale(now=107.0), [])
+
     def test_any_new_level_ends_final_stand_without_time_grace(self):
         engine = StateEngine()
         engine.update_level(29)
