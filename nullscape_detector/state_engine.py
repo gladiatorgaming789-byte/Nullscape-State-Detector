@@ -54,6 +54,11 @@ class StateEngine:
         previous_level = self.state.level
         next_level = f"Level {level}" if level is not None else "No level detected"
         if next_level == previous_level:
+            if level is None and self.state.in_final_stand:
+                self.state.in_final_stand = False
+                self.state.music = "No Final Stand identifier detected"
+                self.state.log_updated = None
+                self._transition("Log session cleared while no level was active")
             return self.state
 
         was_in_final_stand = self.state.in_final_stand
