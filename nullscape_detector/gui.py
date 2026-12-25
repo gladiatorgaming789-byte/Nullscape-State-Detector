@@ -1320,7 +1320,7 @@ class DetectorApp:
             self.sessions.close_current("Application closed")
         if self.scenario_music is not None:
             try:
-                self.scenario_music.stop()
+                self.scenario_music.shutdown()
             except Exception:
                 pass
         self.root.destroy()
