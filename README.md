@@ -25,7 +25,11 @@ py main.py
 
 Tkinter is included with most standard Windows Python installations. If the GUI cannot open, rerun the Python installer and ensure **tcl/tk and IDLE** is selected.
 
-## Appearance and keyboard shortcuts\n\nThe interface supports a persistent light/dark theme. Use the theme button in the main window or choose **Settings → Appearance**; the selection is saved in `config.json`. The layout uses a consistent palette across the main window, status panels, tables, and themed dialogs. Keyboard shortcuts: **F5** starts/stops detection, **Ctrl+S** saves configuration, **Ctrl+,** opens Settings, and **Ctrl+Shift+D** opens the live debugger.\n\n## First-time setup
+## Appearance and keyboard shortcuts
+
+The interface supports a persistent light/dark theme. Use the theme button in the main window or choose **Settings → Appearance**; the selection is saved in `config.json`. The layout uses a consistent palette across the main window, status panels, tables, and themed dialogs. Keyboard shortcuts: **F5** starts/stops detection, **Ctrl+S** saves configuration, **Ctrl+,** opens Settings, and **Ctrl+Shift+D** opens the live debugger.
+
+## First-time setup
 
 1. Start the app and open **Calibrate pixel**.
 2. Choose the phase that is currently visible in Nullscape.
