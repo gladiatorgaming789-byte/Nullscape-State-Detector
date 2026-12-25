@@ -37,7 +37,17 @@ class StateEngine:
 
     def update_level(self, level: int | None) -> CombinedState:
         previous_level = self.state.level
-        if level is not None and previous_level not in (None, "No level detected") and f"Level {level}" != previous_level:
+        # Music can start before Bloxstrap reports the new level. Preserve
+        # a recent match across the first forward level transition.
+        recent_match = (self.state.in_final_stand and self.state.log_updated is not None
+                        and time.time() - self.state.log_updated < 45
+                        and previous_level.startswith("Level ")
+                        and level is not None
+                        and level == int(previous_level.split()[1]) + 1)
+        if recent_match:
+            # Consume the grace period so a later transition still ends it.
+            self.state.log_updated = None
+        elif level is not None and previous_level not in (None, "No level detected") and f"Level {level}" != previous_level:
             self.state.in_final_stand = False
             self.state.music = "Not in Final Stand"
         elif level is None:
