@@ -80,11 +80,3 @@ class CelestialEncounterTracker:
             "details": marker,
         }
 
-            self.encounter = encounter
-            return {
-                "kind": "encounter",
-                "encounter": encounter,
-                "label": f"Encounter {encounter}",
-                "details": marker,
-            }
-        return None
