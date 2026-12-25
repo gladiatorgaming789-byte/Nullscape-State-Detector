@@ -8,6 +8,7 @@ from typing import Any
 APP_DIR = Path(__file__).resolve().parent.parent
 CONFIG_PATH = APP_DIR / "config.json"
 PHASES = ("Regular Round", "Collapse", "Collecting Pylons")
+LOBBY_PHASE = "Lobby"
 
 
 def default_config() -> dict[str, Any]:
@@ -147,6 +148,7 @@ def validate_config(raw: Any) -> dict[str, Any]:
                 "min_level": min_level,
                 "max_level": max_level,
                 "phase": phase,
+                "include_lobby": item.get("include_lobby") is True,
                 "stop_on_exit": item.get("stop_on_exit") is not False,
                 "loop": item.get("loop") is not False,
             })
