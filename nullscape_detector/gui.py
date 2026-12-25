@@ -184,7 +184,7 @@ class DetectorApp:
                     if value is not None:
                         self.sessions.on_level(value)
                     self.level_value.set(self.engine.state.level)
-                    if value is not None and previous_level != "No level detected" and previous_level != self.engine.state.level:
+                    if value is not None and previous_level != "No level detected" and previous_level != self.engine.state.level and not self.engine.state.in_final_stand:
                         # A level transition ends the previous Final Stand detection.
                         # Clear both the status card and the detailed match text so
                         # the old music identifier is not left looking active.
