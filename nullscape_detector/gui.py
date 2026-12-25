@@ -17,7 +17,7 @@ from .log_monitor import RobloxLogMonitor
 from .log_replay import replay_log_file
 from .pixel_detector import PixelMonitor, PixelReading
 from .state_engine import StateEngine
-from .scenario_music import MusicPlaybackError, ScenarioMusicManager, WindowsMciPlayer
+from .scenario_music import MusicPlaybackError, ScenarioMusicManager, JustPlaybackPlayer
 from .scenario_engine import ScenarioEngine
 
 
@@ -49,7 +49,7 @@ class DetectorApp:
             try:
                 self.scenario_music = ScenarioMusicManager(
                     self.config.get("music_rules", []),
-                    WindowsMciPlayer(
+                    JustPlaybackPlayer(
                         audio_fallback=self.config.get("audio_fallback", "disabled"),
                         vlc_path=self.config.get("vlc_path", ""),
                     ),
