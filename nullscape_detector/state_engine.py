@@ -16,6 +16,8 @@ class CombinedState:
     pixel_updated: float | None = None
     log_updated: float | None = None
     level_updated: float | None = None
+    last_transition_reason: str = "Waiting for detection events"
+    last_transition_at: float | None = None
 
 
 class StateEngine:
@@ -29,32 +31,57 @@ class StateEngine:
         self.state.phase = reading.phase or ("Pixel unavailable" if reading.error else "Unmatched / calibrate colors")
         return self.state
 
+    def _transition(self, reason: str) -> None:
+        self.state.last_transition_reason = reason
+        self.state.last_transition_at = time.time()
+
     def update_music(self, match: MusicMatch) -> CombinedState:
-        self.state.log_updated = time.time()
+        now = time.time()
+        was_active = self.state.in_final_stand
+        previous_music = self.state.music
+        self.state.log_updated = now
         self.state.music = f"{match.label} — {match.identifier}"
         self.state.in_final_stand = True
+        if not was_active:
+            self._transition(f"Final Stand entered: {match.identifier}")
+        elif previous_music != self.state.music:
+            self._transition(f"Final Stand identifier changed: {match.identifier}")
+        else:
+            self._transition(f"Repeated Final Stand identifier refreshed: {match.identifier}")
         return self.state
 
     def update_level(self, level: int | None) -> CombinedState:
         previous_level = self.state.level
-        # Music can start before Bloxstrap reports the new level. Preserve
-        # a recent match across the first forward level transition.
-        recent_match = (self.state.in_final_stand and self.state.log_updated is not None
-                        and time.time() - self.state.log_updated < 45
-                        and previous_level.startswith("Level ")
-                        and level is not None
-                        and level == int(previous_level.split()[1]) + 1)
-        if recent_match:
-            # Consume the grace period so a later transition still ends it.
-            self.state.log_updated = None
-        elif level is not None and previous_level not in (None, "No level detected") and f"Level {level}" != previous_level:
-            self.state.in_final_stand = False
-            self.state.music = "Not in Final Stand"
-        elif level is None:
+        next_level = f"Level {level}" if level is not None else "No level detected"
+        if next_level == previous_level:
+            return self.state
+
+        was_in_final_stand = self.state.in_final_stand
+        if level is None:
             self.state.in_final_stand = False
             self.state.music = "No Final Stand identifier detected"
-        self.state.level = f"Level {level}" if level is not None else "No level detected"
+            reason = "Level information cleared; Final Stand state reset"
+        elif previous_level not in (None, "No level detected"):
+            self.state.in_final_stand = False
+            self.state.music = "Not in Final Stand"
+            reason = f"Level changed: {previous_level} → {next_level}"
+            if was_in_final_stand:
+                reason += "; Final Stand ended"
+        else:
+            reason = f"Initial level detected: {next_level}"
+
+        self.state.level = next_level
         self.state.level_updated = time.time() if level is not None else None
+        self._transition(reason)
+        return self.state
+
+    def reset_session(self) -> CombinedState:
+        self.state.in_final_stand = False
+        self.state.music = "No Final Stand identifier detected"
+        self.state.level = "No level detected"
+        self.state.log_updated = None
+        self.state.level_updated = None
+        self._transition("Log session reset")
         return self.state
 
     def age_label(self, timestamp: float | None) -> str:
