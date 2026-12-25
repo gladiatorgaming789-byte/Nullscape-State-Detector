@@ -1108,7 +1108,7 @@ class DetectorApp:
                     "match_mode": match_mode_var.get().casefold(),
                     "exclude_conditions": {
                         "difficulty": excluded_difficulty,
-                        "phase": exclude_phase_var.get() if exclude_phase_var.get() in ("any",) + PHASES else "any",
+                        "phase": exclude_phase_var.get() if exclude_phase_var.get() in ("any", LOBBY_PHASE) + PHASES else "any",
                     },
                     "enabled": bool(enabled_var.get()),
                     "final_stand": final_value,
