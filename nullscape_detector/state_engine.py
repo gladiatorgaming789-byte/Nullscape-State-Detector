@@ -186,7 +186,7 @@ class StateEngine:
         expired: list[str] = []
         pixel_age = self.confidence("pixel", current)["age_seconds"]
         if pixel_age is not None and pixel_age > self.STALE_AFTER_SECONDS["pixel"]:
-            if self.state.phase != "Pixel signal stale":
+            if self.state.phase != "Lobby":
                 self.state.phase = "Lobby"
                 expired.append("pixel")
 
