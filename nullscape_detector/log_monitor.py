@@ -31,7 +31,7 @@ class LogStatus:
 class RobloxLogMonitor:
     QUIET_AFTER_SECONDS = 20.0
     MAX_LINES_PER_POLL = 10
-    MAX_BYTES_PER_POLL = 256 * 1024
+    MAX_CHARS_PER_POLL = 256 * 1024
 
     def __init__(self, folders: list[str], callback: Callable[[str, object], None], poll_seconds: float = 0.1):
         self.folders = list(folders)
@@ -143,7 +143,7 @@ class RobloxLogMonitor:
                 self._switch_file(path, skip_existing=False)
             with path.open("r", encoding="utf-8", errors="replace", newline=None) as handle:
                 handle.seek(self._offset)
-                chunk = handle.read(self.MAX_BYTES_PER_POLL)
+                chunk = handle.read(self.MAX_CHARS_PER_POLL)
                 self._offset = handle.tell()
             if chunk:
                 self.status.last_activity = time.time()
