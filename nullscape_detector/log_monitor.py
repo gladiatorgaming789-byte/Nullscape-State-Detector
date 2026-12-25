@@ -140,51 +140,55 @@ class RobloxLogMonitor:
                 self.status.message = self._health_message
                 self._emit_status()
                 combined = self._partial + chunk
-                lines = combined.splitlines(keepends=True)
+                complete_lines = combined.splitlines(keepends=True)
                 self._partial = ""
-                if lines and not lines[-1].endswith(("\n", "\r")):
-                    self._partial = lines.pop()
-                self._pending_lines.extend(lines)
-            # Process a bounded batch per poll, preserving order and retaining
-            # any remaining newly appended lines for the next poll.
+                if complete_lines and not complete_lines[-1].endswith(("\\n", "\\r")):
+                    self._partial = complete_lines.pop()
+                self._pending_lines.extend(complete_lines)
+
+            # Work through at most ten complete lines per poll. Any backlog
+            # remains ordered for the next poll; historical file contents
+            # are skipped when a log is first attached.
             batch = self._pending_lines[:self.MAX_LINES_PER_POLL]
             del self._pending_lines[:len(batch)]
             for line in batch:
-                    level = parse_bloxstrap_level(line)
-                    if level is not None and level != self.status.current_level:
-                        self.status.current_level = level
-                        self.callback("level", level)
-                    difficulty = parse_bloxstrap_difficulty(line)
-                    if difficulty is not None and difficulty != self.status.current_difficulty:
-                        self.status.current_difficulty = difficulty
-                        self.callback("difficulty", difficulty)
-                    celestial_event = self._celestial_tracker.process(line)
-                    if celestial_event:
-                        if celestial_event["kind"] == "encounter":
-                            self.callback("celestial_stage", celestial_event)
-                        elif celestial_event["state"] == "started":
-                            self.status.celestial_fight = True
-                            self.callback("celestial_fight", True)
-                        else:
-                            self.status.celestial_fight = False
-                            self.callback("celestial_fight_end", celestial_event)
-                    match = identify_final_stand(line)
-                    if match:
-                        self.status.last_match = match
-                        self.status.last_match_time = time.time()
-                        self.callback("music", match)
-            elif self._health_message == "Log temporarily unavailable; retrying":
-                self._health_message = "Connected; waiting for new log output"
-                self.status.message = self._health_message
-                self._emit_status()
-            elif self._last_output_monotonic is not None:
-                quiet_for = time.monotonic() - self._last_output_monotonic
-                if quiet_for >= self.QUIET_AFTER_SECONDS:
-                    message = "Connected; log is quiet (waiting for new lines)"
-                    if self._health_message != message:
-                        self._health_message = message
-                        self.status.message = message
-                        self._emit_status()
+                level = parse_bloxstrap_level(line)
+                if level is not None and level != self.status.current_level:
+                    self.status.current_level = level
+                    self.callback("level", level)
+                difficulty = parse_bloxstrap_difficulty(line)
+                if difficulty is not None and difficulty != self.status.current_difficulty:
+                    self.status.current_difficulty = difficulty
+                    self.callback("difficulty", difficulty)
+                celestial_event = self._celestial_tracker.process(line)
+                if celestial_event:
+                    if celestial_event["kind"] == "encounter":
+                        self.callback("celestial_stage", celestial_event)
+                    elif celestial_event["state"] == "started":
+                        self.status.celestial_fight = True
+                        self.callback("celestial_fight", True)
+                    else:
+                        self.status.celestial_fight = False
+                        self.callback("celestial_fight_end", celestial_event)
+                match = identify_final_stand(line)
+                if match:
+                    self.status.last_match = match
+                    self.status.last_match_time = time.time()
+                    self.callback("music", match)
+
+            if not chunk and not batch:
+                if self._health_message == "Log temporarily unavailable; retrying":
+                    self._health_message = "Connected; waiting for new log output"
+                    self.status.message = self._health_message
+                    self._emit_status()
+                elif self._last_output_monotonic is not None:
+                    quiet_for = time.monotonic() - self._last_output_monotonic
+                    if quiet_for >= self.QUIET_AFTER_SECONDS:
+                        message = "Connected; log is quiet (waiting for new lines)"
+                        if self._health_message != message:
+                            self._health_message = message
+                            self.status.message = message
+                            self._emit_status()
         except (OSError, ValueError):
             message = "Log temporarily unavailable; retrying"
             if self._health_message != message:
