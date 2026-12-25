@@ -38,17 +38,17 @@ class ScenarioEngineTests(unittest.TestCase):
         self.assertIn("Final Stand", snapshot.label)
         self.assertIn("Level 41", snapshot.label)
 
-    def test_unknown_values_are_not_guessed(self):
+    def test_missing_phase_defaults_to_lobby_without_guessing_other_values(self):
         snapshot, _ = self.evaluate(phase=None, level=None, difficulty=None)
-        self.assertEqual(snapshot.headline, "Connected · waiting for game telemetry")
+        self.assertEqual(snapshot.headline, "Lobby")
+        self.assertEqual(snapshot.phase, "Lobby")
         self.assertIsNone(snapshot.level)
         self.assertIsNone(snapshot.difficulty)
-        self.assertIsNone(snapshot.phase)
 
     def test_invalid_values_are_rejected_and_disconnection_clears_active_fight(self):
         snapshot, _ = self.evaluate(level=True, phase="Unknown phase", celestial_encounter=9, celestial_fight=True)
         self.assertIsNone(snapshot.level)
-        self.assertIsNone(snapshot.phase)
+        self.assertEqual(snapshot.phase, "Lobby")
         self.assertIsNone(snapshot.celestial_encounter)
         self.assertTrue(snapshot.celestial_fight, "fight state is independent of missing phase/level metadata")
 
