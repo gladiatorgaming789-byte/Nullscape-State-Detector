@@ -84,6 +84,47 @@ class GameplaySessionTests(unittest.TestCase):
             self.assertFalse(restored.sessions[0]["complete"])
             self.assertIn("restarted", restored.sessions[0]["end_reason"])
 
+    def test_level_range_tracks_minimum_and_maximum_observed_levels(self):
+        with tempfile.TemporaryDirectory() as directory:
+            store = self.make_store(directory)
+            self.establish_gameplay(store)
+            store.on_level(44)
+            store.on_level(39)
+            session = store.active_session
+            self.assertEqual(session["min_level"], 39)
+            self.assertEqual(session["max_level"], 44)
+            self.assertEqual([item["value"] for item in session["level_history"]], [41, 44, 39])
+
+    def test_celestial_encounters_and_fight_durations_are_recorded_once(self):
+        with tempfile.TemporaryDirectory() as directory:
+            store = self.make_store(directory)
+            self.establish_gameplay(store)
+            store.on_celestial_encounter(2, "Encounter marker")
+            store.on_celestial_encounter(2, "Duplicate marker")
+            store.on_celestial_encounter(3, "Next encounter")
+            store.on_celestial_fight(True, "Fight start", now_epoch=100)
+            store.on_celestial_fight(True, "Duplicate start", now_epoch=105)
+            store.on_celestial_fight(False, "Fight end", now_epoch=118)
+            session = store.active_session
+            self.assertEqual([item["value"] for item in session["celestial_encounter_history"]], [2, 3])
+            self.assertEqual(session["celestial_fight_count"], 1)
+            self.assertEqual(session["celestial_fight_seconds"], 18.0)
+            self.assertFalse(session["celestial_fight_active"])
+
+    def test_disconnect_closes_active_celestial_timer_as_unconfirmed(self):
+        with tempfile.TemporaryDirectory() as directory:
+            store = self.make_store(directory)
+            self.establish_gameplay(store)
+            store.on_celestial_fight(True, now_epoch=200)
+            store.on_log_disconnected(now_epoch=212)
+            session = store.active_session
+            self.assertEqual(session["celestial_fight_seconds"], 12.0)
+            self.assertFalse(session["celestial_fight_active"])
+            self.assertTrue(any(
+                event["event"] == "Celestial fight timing ended"
+                for event in session["events"]
+            ))
+
     def test_sessions_persist_and_are_bounded(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "sessions.json"
