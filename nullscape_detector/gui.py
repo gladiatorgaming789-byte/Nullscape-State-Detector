@@ -124,6 +124,15 @@ class DetectorApp:
         ttk.Button(controls, text="Gameplay sessions", command=self.open_sessions).pack(side="left", padx=8)
         ttk.Button(controls, text="Music rules", command=self.open_music_rules).pack(side="left")
         ttk.Label(logs, textvariable=self.scenario_music_status, foreground="#555").pack(anchor="w", pady=(8, 0))
+        music_controls = ttk.Frame(logs)
+        music_controls.pack(anchor="w", pady=(7, 0))
+        ttk.Button(music_controls, text="Pause music", command=self.pause_music).pack(side="left")
+        ttk.Button(music_controls, text="Resume music", command=self.resume_music).pack(side="left", padx=6)
+        ttk.Button(music_controls, text="Stop music", command=self.stop_music).pack(side="left")
+        ttk.Label(music_controls, text="Volume").pack(side="left", padx=(14, 5))
+        self.music_volume = tk.IntVar(value=700)
+        ttk.Scale(music_controls, from_=0, to=1000, variable=self.music_volume,
+                  command=self._change_music_volume, length=140).pack(side="left")
         history_frame = ttk.LabelFrame(outer, text="Gameplay event timeline", padding=10)
         history_frame.pack(fill="both", expand=True, pady=(6, 0))
         history_controls = ttk.Frame(history_frame)
@@ -557,6 +566,38 @@ class DetectorApp:
     def _set_music_rule_status(self, message):
         self.scenario_music_status.set(f"Scenario music: {message}")
 
+    def _change_music_volume(self, value):
+        if self.scenario_music is None:
+            return
+        try:
+            self.scenario_music.set_volume(round(float(value)))
+        except (MusicPlaybackError, ValueError) as exc:
+            self._set_music_rule_status(f"Volume control failed: {exc}")
+
+    def pause_music(self):
+        if self.scenario_music is None:
+            return
+        try:
+            self.scenario_music.pause()
+        except Exception as exc:
+            self._set_music_rule_status(f"Could not pause music: {exc}")
+
+    def resume_music(self):
+        if self.scenario_music is None:
+            return
+        try:
+            self.scenario_music.resume()
+        except Exception as exc:
+            self._set_music_rule_status(f"Could not resume music: {exc}")
+
+    def stop_music(self):
+        if self.scenario_music is None:
+            return
+        try:
+            self.scenario_music.stop()
+        except Exception as exc:
+            self._set_music_rule_status(f"Could not stop music: {exc}")
+
     def _update_scenario_music(self):
         phase = self.engine.state.phase
         if phase not in PHASES:
@@ -880,6 +921,19 @@ class DetectorApp:
             lines.extend(["  • " + x for x in item["failed"]] or ["  None"])
             messagebox.showinfo("Rule test", "\n".join(lines), parent=window)
 
+        def preview_selected():
+            rule = selected_rule()
+            if not rule:
+                messagebox.showinfo("Preview track", "Select a rule first.", parent=window)
+                return
+            if self.scenario_music is None:
+                messagebox.showinfo("Preview track", "Audio playback is unavailable.", parent=window)
+                return
+            try:
+                self.scenario_music.preview(rule.get("audio_path", ""))
+            except Exception as exc:
+                messagebox.showerror("Preview failed", str(exc), parent=window)
+
         def show_playback_history():
             history_window = tk.Toplevel(window)
             history_window.title("Music playback history")
@@ -901,7 +955,8 @@ class DetectorApp:
         ttk.Button(buttons, text="Enable / disable", command=toggle_enabled).pack(side="left")
         ttk.Button(buttons, text="Remove", command=remove).pack(side="left", padx=6)
         ttk.Button(buttons, text="Test selected", command=explain_selected).pack(side="left", padx=6)
-        ttk.Button(buttons, text="Playback history", command=show_playback_history).pack(side="left")
+        ttk.Button(buttons, text="Preview selected", command=preview_selected).pack(side="left")
+        ttk.Button(buttons, text="Playback history", command=show_playback_history).pack(side="left", padx=6)
         ttk.Button(buttons, text="Close", command=window.destroy).pack(side="right")
         tree.bind("<Double-1>", lambda _event: edit())
         refresh()
