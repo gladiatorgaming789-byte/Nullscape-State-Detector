@@ -22,6 +22,8 @@ def default_config() -> dict[str, Any]:
         "version": 1,
         "log_folders": list(dict.fromkeys(candidates)),
         "music_rules": [],
+        "audio_fallback": "disabled",
+        "vlc_path": "",
         "pixel": {
             "x": None,
             "y": None,
@@ -48,6 +50,10 @@ def validate_config(raw: Any) -> dict[str, Any]:
     folders = raw.get("log_folders", base["log_folders"])
     if isinstance(folders, list):
         base["log_folders"] = list(dict.fromkeys(str(p) for p in folders if isinstance(p, str) and p.strip()))
+    fallback = raw.get("audio_fallback", "disabled")
+    base["audio_fallback"] = fallback if fallback in ("disabled", "vlc") else "disabled"
+    vlc_path = raw.get("vlc_path", "")
+    base["vlc_path"] = vlc_path.strip()[:2048] if isinstance(vlc_path, str) else ""
     raw_rules = raw.get("music_rules", [])
     if isinstance(raw_rules, list):
         clean_rules = []
