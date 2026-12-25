@@ -123,7 +123,8 @@ class RobloxLogMonitor:
             self._offset = stat.st_size if skip_existing else 0
             self.status.path = str(path)
             self.status.message = "Connected; waiting for new log output"
-            self.callback("diagnostic", {"timestamp": time.time(), "category": "Connection", "message": "Attached to active log; existing contents skipped", "line": str(path)})
+            message = "Attached to active log; existing contents skipped" if skip_existing else "Active log replaced or truncated; reading fresh session contents"
+            self.callback("diagnostic", {"timestamp": time.time(), "category": "Connection", "message": message, "line": str(path)})
             self._emit_status()
         except OSError:
             self._identity = None
