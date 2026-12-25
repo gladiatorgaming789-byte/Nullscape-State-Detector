@@ -9,7 +9,7 @@ from .pixel_detector import PixelReading
 
 @dataclass
 class CombinedState:
-    phase: str = "Waiting for pixel signal"
+    phase: str = "Lobby"
     music: str = "No Final Stand identifier detected"
     level: str = "No level detected"
     in_final_stand: bool = False
@@ -58,7 +58,7 @@ class StateEngine:
 
     def update_pixel(self, reading: PixelReading) -> CombinedState:
         self.state.pixel_updated = reading.timestamp
-        self.state.phase = reading.phase or ("Pixel unavailable" if reading.error else "Unmatched / calibrate colors")
+        self.state.phase = reading.phase or "Lobby"
         return self.state
 
     def update_music(self, match: MusicMatch) -> CombinedState:
@@ -187,7 +187,7 @@ class StateEngine:
         pixel_age = self.confidence("pixel", current)["age_seconds"]
         if pixel_age is not None and pixel_age > self.STALE_AFTER_SECONDS["pixel"]:
             if self.state.phase != "Pixel signal stale":
-                self.state.phase = "Pixel signal stale"
+                self.state.phase = "Lobby"
                 expired.append("pixel")
 
         level_age = self.confidence("level", current)["age_seconds"]
@@ -214,6 +214,8 @@ class StateEngine:
         return expired
 
     def reset_session(self, session_id: str | None = None) -> CombinedState:
+        self.state.phase = "Lobby"
+        self.state.pixel_updated = None
         self.state.in_final_stand = False
         self.state.music = "No Final Stand identifier detected"
         self.state.level = "No level detected"
