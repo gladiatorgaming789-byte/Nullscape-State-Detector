@@ -42,7 +42,7 @@ class WindowsMciPlayer:
 
     def _new_stream(self, key):
         return {"alias": "nullscape_" + key + "_" + uuid.uuid4().hex[:8],
-                "opened": False, "paused": False, "token": 0, "path": None}
+                "opened": False, "paused": False, "token": 0, "path": None, "volume": 0}
 
     @staticmethod
     def _clamp_volume(value):
@@ -90,7 +90,7 @@ class WindowsMciPlayer:
         self._close_stream_locked(stream)
         alias = stream["alias"]
         self._send(f'open "{resolved}" type {device_type} alias {alias}')
-        stream.update(opened=True, paused=False, path=resolved)
+        stream.update(opened=True, paused=False, path=resolved, volume=initial_volume)
         try:
             self._send(f"setaudio {alias} volume to {initial_volume}")
             self._send(f"play {alias}" + (" repeat" if loop else ""))
@@ -99,6 +99,7 @@ class WindowsMciPlayer:
             raise
 
     def _fade(self, stream, start, target, close_when_done=False):
+        start = stream["volume"]
         stream["token"] += 1
         token = stream["token"]
         def worker():
@@ -113,6 +114,7 @@ class WindowsMciPlayer:
                         if self._closed or token != stream["token"] or not stream["opened"]:
                             return
                         self._send(f"setaudio {stream['alias']} volume to {value}")
+                        stream["volume"] = value
                 if close_when_done:
                     with self._lock:
                         if token == stream["token"] and stream["opened"]:
@@ -211,6 +213,19 @@ class WindowsMciPlayer:
         except (ValueError, MusicPlaybackError):
             return None
 
+    def playback_mode(self):
+        with self._lock:
+            stream = self._streams.get(self._active_auto) if self._active_auto else None
+            if not stream or not stream["opened"]:
+                return "stopped"
+            buffer = ctypes.create_unicode_buffer(512)
+            self._send(f"status {stream['alias']} mode", buffer)
+            return buffer.value.strip().lower()
+
+    def set_fade_ms(self, value):
+        with self._lock:
+            self.fade_ms = max(0, min(5000, int(value)))
+
     def position_ms(self):
         with self._lock:
             return self._active_position("position")
@@ -253,6 +268,11 @@ class ScenarioMusicManager:
         self._last_conflict_ids: tuple[str, ...] = ()
         self._manual_stop_signature = None
         self._saved_positions_ms: dict[str, int] = {}
+        self.playback_state = "Stopped"
+        self._retry_at = None
+        self._retry_count = 0
+        self._retry_rule = None
+        self._last_health_check = 0.0
 
     @property
     def playing_rule_id(self):
@@ -355,6 +375,10 @@ class ScenarioMusicManager:
             self._last_signature = None
             self._last_conflict_ids = ()
             self._manual_stop_signature = None
+            self._retry_at = None
+            self._retry_rule = None
+            self._retry_count = 0
+            self.playback_state = "Stopped"
             self._saved_positions_ms.clear()
             self._record("rules", "Music rules updated")
             self._notify("Rules updated · waiting for a matching scenario")
@@ -369,6 +393,9 @@ class ScenarioMusicManager:
             if signature == self._last_signature:
                 return
             self._last_signature = signature
+            self._retry_at = None
+            self._retry_rule = None
+            self._retry_count = 0
             explanations = self.explain(*signature)
             matches = sorted((item for item in explanations if item["matched"]),
                              key=lambda item: (-item["priority"], item["order"]))
@@ -407,10 +434,12 @@ class ScenarioMusicManager:
                         seeker(resume_position)
                 except Exception as exc:
                     self._playing_rule_id = None
+                    self._schedule_retry(match, str(exc))
                     self._record("error", str(exc), next_id)
                     self._notify(f"Music rule '{match.get('name', 'Unnamed')}' failed: {exc}")
                     return
                 self._playing_rule_id = next_id
+                self.playback_state = "Playing"
                 message = f"Playing: {match.get('name') or Path(match['audio_path']).name}"
                 self._record("play", message, next_id)
                 if len(matches) <= 1:
@@ -418,12 +447,80 @@ class ScenarioMusicManager:
             elif previous and previous.get("stop_on_exit", True):
                 try:
                     self.player.stop()
+                    self.playback_state = "Stopped"
                     self._playing_rule_id = None
                     self._record("stop", "Scenario ended · music stopped", str(previous.get("id")))
                     self._notify("Scenario ended · music stopped")
                 except Exception as exc:
                     self._record("error", f"Could not stop scenario music: {exc}", str(previous.get("id")))
                     self._notify(f"Could not stop scenario music: {exc}")
+
+    def _schedule_retry(self, rule, error):
+        self._retry_count += 1
+        self._retry_rule = rule
+        if self._retry_count <= 3:
+            self._retry_at = time.monotonic() + 2 ** self._retry_count
+            self.playback_state = "Retry pending"
+        else:
+            self._retry_at = None
+            self.playback_state = "Playback failed"
+        self._record("recovery", f"{self.playback_state}: {error}", str(rule.get("id")))
+        self._notify(f"{self.playback_state}: {error}")
+
+    def tick(self, now=None):
+        """Poll at most once per second; retry failures with bounded backoff."""
+        now = time.monotonic() if now is None else now
+        with self._lock:
+            if self._retry_at is not None:
+                if now < self._retry_at:
+                    return
+                rule = self._retry_rule
+                self._retry_at = None
+                if rule is None:
+                    return
+                try:
+                    self.player.play(str(rule["audio_path"]), loop=bool(rule.get("loop", True)))
+                except Exception as exc:
+                    self._schedule_retry(rule, str(exc))
+                    return
+                self._playing_rule_id = str(rule.get("id"))
+                self.playback_state = "Playing"
+                self._retry_rule = None
+                self._record("recovery", "Playback recovered", self._playing_rule_id)
+                self._notify("Playback recovered")
+                return
+            mode = getattr(self.player, "playback_mode", None)
+            if not self._playing_rule_id or not callable(mode) or self.playback_state != "Playing":
+                return
+            if now - self._last_health_check < 1:
+                return
+            self._last_health_check = now
+            rule = next((r for r in self.rules if str(r.get("id")) == self._playing_rule_id), None)
+            if rule is None:
+                return
+            try:
+                state = mode()
+                if state in ("playing", "paused"):
+                    return
+                if state == "stopped" and not rule.get("loop", True):
+                    self.playback_state = "Finished"
+                    self._playing_rule_id = None
+                    self._record("finish", "Track finished", str(rule.get("id")))
+                    return
+                raise MusicPlaybackError(f"Unexpected playback state: {state}")
+            except Exception as exc:
+                self._playing_rule_id = None
+                self._schedule_retry(rule, str(exc))
+
+    def playback_label(self):
+        with self._lock:
+            rule = next((r for r in self.rules if str(r.get("id")) == self._playing_rule_id), None)
+            return f"{self.playback_state} · {rule.get('name', 'Unnamed')}" if rule else self.playback_state
+
+    def set_fade_ms(self, value):
+        action = getattr(self.player, "set_fade_ms", None)
+        if callable(action):
+            action(value)
 
     def preview(self, path: str) -> None:
         with self._lock:
@@ -446,6 +543,7 @@ class ScenarioMusicManager:
             if not callable(action):
                 raise MusicPlaybackError("Pause is not supported by the active audio player.")
             action()
+            self.playback_state = "Paused"
             self._record("pause", "Playback paused")
             self._notify("Playback paused")
 
@@ -455,6 +553,7 @@ class ScenarioMusicManager:
             if not callable(action):
                 raise MusicPlaybackError("Resume is not supported by the active audio player.")
             action()
+            self.playback_state = "Playing" if self._playing_rule_id else "Stopped"
             self._record("resume", "Playback resumed")
             self._notify("Playback resumed")
 
@@ -481,6 +580,9 @@ class ScenarioMusicManager:
             finally:
                 self._playing_rule_id = None
                 self._matched_rule_id = None
+                self._retry_at = None
+                self._retry_rule = None
+                self.playback_state = "Stopped"
                 self._manual_stop_signature = self._last_signature
                 self._record("stop", "Playback stopped manually")
                 self._notify("Playback stopped manually")
@@ -493,6 +595,9 @@ class ScenarioMusicManager:
             finally:
                 self._playing_rule_id = None
                 self._matched_rule_id = None
+                self._retry_at = None
+                self._retry_rule = None
+                self.playback_state = "Stopped"
                 self._last_signature = None
                 self._manual_stop_signature = None
                 self._record("shutdown", "Playback shut down")
