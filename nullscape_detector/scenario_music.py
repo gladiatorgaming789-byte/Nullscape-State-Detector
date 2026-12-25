@@ -46,7 +46,7 @@ class WindowsMciPlayer:
         self._closed = False
 
     def _new_stream(self, key):
-        return {"alias": "ns" + uuid.uuid4().hex[:12],
+        return {"alias": "ns" + uuid.uuid4().hex[:6],
                 "opened": False, "paused": False, "token": 0, "path": None, "volume": 0}
 
     @staticmethod
@@ -90,10 +90,12 @@ class WindowsMciPlayer:
         key = hashlib.sha256(f"{source.resolve()}:{stat.st_size}:{stat.st_mtime_ns}".encode()).hexdigest()
         folder = Path(tempfile.gettempdir()) / "NullscapeStateDetector" / "pcm"
         folder.mkdir(parents=True, exist_ok=True)
-        target = folder / (key + ".wav")
+        folder = folder / key
+        folder.mkdir(parents=True, exist_ok=True)
+        target = folder / "audio.wav"
         if target.is_file() and target.stat().st_size > 44:
             return target
-        temp = folder / (key + "." + uuid.uuid4().hex + ".wav")
+        temp = folder / (uuid.uuid4().hex[:8] + ".wav")
         try:
             result = subprocess.run(
                 [ffmpeg, "-nostdin", "-v", "error", "-y", "-i", str(source.resolve()),
