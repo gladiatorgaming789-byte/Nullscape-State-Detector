@@ -98,8 +98,11 @@ class DetectorApp:
         self.scenario_value = tk.StringVar(value="Disconnected · waiting for detection")
         scenario_strip = ttk.Frame(outer)
         scenario_strip.pack(fill="x", pady=(0, 8))
+        ttk.Label(scenario_strip, text="ROBLOX:", font=("Segoe UI", 9, "bold")).pack(side="left")
+        self.connection_value = tk.StringVar(value="Not connected")
+        ttk.Label(scenario_strip, textvariable=self.connection_value, style="Muted.TLabel").pack(side="left", padx=(5, 14))
         ttk.Label(scenario_strip, text="CURRENT SCENARIO:", font=("Segoe UI", 9, "bold")).pack(side="left")
-        ttk.Label(scenario_strip, textvariable=self.scenario_value, wraplength=850).pack(side="left", padx=(8, 0))
+        ttk.Label(scenario_strip, textvariable=self.scenario_value, wraplength=720).pack(side="left", padx=(8, 0))
 
         pixel = ttk.LabelFrame(outer, text="Pixel detector", padding=12)
         pixel.pack(fill="x", pady=6)
@@ -135,6 +138,10 @@ class DetectorApp:
         self.playback_indicator = tk.StringVar(value="Stopped")
         ttk.Label(music_frame, textvariable=self.playback_indicator,
                   font=("Segoe UI", 10, "bold")).pack(anchor="w")
+        self.now_playing = tk.StringVar(value="No automatic track selected")
+        self.playback_progress = tk.StringVar(value="—")
+        ttk.Label(music_frame, textvariable=self.now_playing).pack(anchor="w", pady=(3, 0))
+        ttk.Label(music_frame, textvariable=self.playback_progress, style="Muted.TLabel").pack(anchor="w")
         ttk.Label(music_frame, textvariable=self.scenario_music_status,
                   style="Muted.TLabel").pack(anchor="w", pady=(3, 0))
         music_controls = ttk.Frame(music_frame)
@@ -412,8 +419,10 @@ class DetectorApp:
                     self.log_status.set(value.message)
                     self.log_path.set(value.path or "No log selected")
                     if value.message.startswith("Connected;"):
+                        self.connection_value.set("Connected")
                         self._start_log_session(value.path, value.session_id)
                     elif value.message == "No Roblox log found":
+                        self.connection_value.set("Disconnected")
                         self._end_log_session("Roblox disconnected")
         except queue.Empty:
             pass
@@ -443,6 +452,10 @@ class DetectorApp:
             label = self.scenario_music.playback_label()
             if self.playback_indicator.get() != label:
                 self.playback_indicator.set(label)
+            self._refresh_playback_details()
+        else:
+            self.now_playing.set("Audio playback unavailable")
+            self.playback_progress.set("—")
         self._refresh_debug_console()
         self.root.after(100, self._drain_events)
 
@@ -670,6 +683,37 @@ class DetectorApp:
     def _set_music_rule_status(self, message):
         self.scenario_music_status.set(f"Scenario music: {message}")
 
+    @staticmethod
+    def _format_audio_time(milliseconds):
+        if milliseconds is None:
+            return "—"
+        seconds = max(0, int(milliseconds // 1000))
+        return f"{seconds // 60:02}:{seconds % 60:02}"
+
+    def _refresh_playback_details(self):
+        manager = self.scenario_music
+        if manager is None:
+            return
+        rule_id = manager.playing_rule_id
+        rule = next((item for item in manager.rules if str(item.get("id")) == str(rule_id)), None)
+        if rule is None:
+            self.now_playing.set("No automatic track selected")
+            self.playback_progress.set("—")
+            return
+        self.now_playing.set(f"Now playing: {rule.get('name') or Path(rule.get('audio_path', '')).name}")
+        player = manager.player
+        position_reader = getattr(player, "position_ms", None)
+        duration_reader = getattr(player, "duration_ms", None)
+        try:
+            position = position_reader() if callable(position_reader) else None
+            duration = duration_reader() if callable(duration_reader) else None
+        except Exception:
+            position = duration = None
+        if position is None or duration is None:
+            self.playback_progress.set("Time position unavailable for external playback")
+        else:
+            self.playback_progress.set(f"{self._format_audio_time(position)} / {self._format_audio_time(duration)}")
+
     def _change_fade_duration(self, event=None):
         try:
             value = max(0, min(5000, int(self.fade_duration.get())))
@@ -772,6 +816,17 @@ class DetectorApp:
             text="Rules use priority (higher wins). Conditions can require ALL or ANY selected values; exclusions always block a match.",
             wraplength=720,
         ).pack(anchor="w", pady=(0, 10))
+        filter_row = ttk.Frame(outer)
+        filter_row.pack(fill="x", pady=(0, 8))
+        search_var = tk.StringVar()
+        ttk.Label(filter_row, text="Search rules").pack(side="left")
+        search_entry = ttk.Entry(filter_row, textvariable=search_var, width=28)
+        search_entry.pack(side="left", padx=(7, 14), fill="x", expand=True)
+        sort_var = tk.StringVar(value="Priority (high to low)")
+        ttk.Label(filter_row, text="Sort").pack(side="left")
+        sort_box = ttk.Combobox(filter_row, textvariable=sort_var, state="readonly", width=23,
+                                values=("Priority (high to low)", "Name (A–Z)", "Enabled first"))
+        sort_box.pack(side="left")
         columns = ("enabled", "priority", "scenario", "track")
         tree = ttk.Treeview(outer, columns=columns, show="headings", height=12)
         tree.heading("enabled", text="ENABLED")
@@ -814,17 +869,33 @@ class DetectorApp:
                 conditions.append(f"Exclude phase: {excluded['phase']}")
             return f"[{mode}] " + (" + ".join(conditions) or "Any scenario")
         def refresh(select_id=None):
+            previous_selection = select_id or (tree.selection()[0] if tree.selection() else None)
             for row in tree.get_children():
                 tree.delete(row)
-            for rule in self.config.get("music_rules", []):
+            rules = list(self.config.get("music_rules", []))
+            query = search_var.get().strip().casefold()
+            if query:
+                rules = [rule for rule in rules if query in " ".join((
+                    str(rule.get("name", "")), str(rule.get("audio_path", "")),
+                    describe(rule), Path(rule.get("audio_path", "")).name,
+                )).casefold()]
+            sort_mode = sort_var.get()
+            if sort_mode == "Name (A–Z)":
+                rules.sort(key=lambda rule: str(rule.get("name", "")).casefold())
+            elif sort_mode == "Enabled first":
+                rules.sort(key=lambda rule: (not bool(rule.get("enabled", True)),
+                                             -int(rule.get("priority", 0) or 0),
+                                             str(rule.get("name", "")).casefold()))
+            else:
+                rules.sort(key=lambda rule: -int(rule.get("priority", 0) or 0))
+            for rule in rules:
                 tree.insert("", "end", iid=rule["id"], values=(
                     "Yes" if rule.get("enabled", True) else "No",
-                    rule.get("priority", 0),
-                    describe(rule),
+                    rule.get("priority", 0), describe(rule),
                     Path(rule.get("audio_path", "")).name,
                 ))
-            if select_id and tree.exists(select_id):
-                tree.selection_set(select_id)
+            if previous_selection and tree.exists(previous_selection):
+                tree.selection_set(previous_selection)
         def edit_rule(existing=None):
             rule = dict(existing or {})
             dialog = tk.Toplevel(window)
@@ -864,7 +935,9 @@ class DetectorApp:
                 selected = filedialog.askopenfilename(
                     parent=dialog,
                     title="Choose a local audio file",
-                    filetypes=(("Supported audio", "*.mp3 *.wav"), ("MP3", "*.mp3"), ("WAV", "*.wav")),
+                    filetypes=(("Supported audio", "*.mp3 *.wav *.flac *.ogg *.opus"),
+                       ("MP3", "*.mp3"), ("WAV", "*.wav"), ("FLAC", "*.flac"),
+                       ("OGG", "*.ogg"), ("Opus", "*.opus")),
                 )
                 if selected:
                     path_var.set(selected)
@@ -912,8 +985,8 @@ class DetectorApp:
                 if not name or len(name) > 80:
                     messagebox.showerror("Invalid rule", "Enter a rule name (1–80 characters).", parent=dialog)
                     return
-                if not audio_path or Path(audio_path).suffix.casefold() not in {".mp3", ".wav"}:
-                    messagebox.showerror("Invalid audio file", "Choose a local MP3 or WAV file.", parent=dialog)
+                if not audio_path or Path(audio_path).suffix.casefold() not in {".mp3", ".wav", ".flac", ".ogg", ".opus"}:
+                    messagebox.showerror("Invalid audio file", "Choose a local MP3, WAV, FLAC, OGG, or OPUS file.", parent=dialog)
                     return
                 if len(difficulty) > 80:
                     messagebox.showerror("Invalid difficulty", "Difficulty must be 80 characters or fewer.", parent=dialog)
@@ -1082,6 +1155,8 @@ class DetectorApp:
         ttk.Button(buttons, text="Playback history", command=show_playback_history).pack(side="left", padx=6)
         ttk.Button(buttons, text="Close", command=window.destroy).pack(side="right")
         tree.bind("<Double-1>", lambda _event: edit())
+        search_var.trace_add("write", lambda *_args: refresh())
+        sort_box.bind("<<ComboboxSelected>>", lambda _event: refresh())
         refresh()
 
     def open_sessions(self):
@@ -1225,6 +1300,7 @@ class DetectorApp:
             if self.scenario_music is not None:
                 self.scenario_music.stop()
             self.run_button.configure(text="Start detection")
+            self.connection_value.set("Detection stopped")
             self.log_status.set("Detection stopped")
         else:
             self.pixel_monitor.update_config(self.config)
@@ -1232,6 +1308,7 @@ class DetectorApp:
             self.pixel_monitor.start()
             self.log_monitor.start()
             self._running = True
+            self.connection_value.set("Waiting for Roblox log")
             self.run_button.configure(text="Stop detection")
 
     def open_calibration(self):
