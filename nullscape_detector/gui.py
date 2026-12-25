@@ -124,6 +124,8 @@ class DetectorApp:
         ttk.Button(controls, text="Gameplay sessions", command=self.open_sessions).pack(side="left", padx=8)
         ttk.Button(controls, text="Music rules", command=self.open_music_rules).pack(side="left")
         ttk.Label(logs, textvariable=self.scenario_music_status, foreground="#555").pack(anchor="w", pady=(8, 0))
+        self.playback_indicator = tk.StringVar(value="Stopped")
+        ttk.Label(logs, textvariable=self.playback_indicator).pack(anchor="w")
         music_controls = ttk.Frame(logs)
         music_controls.pack(anchor="w", pady=(7, 0))
         ttk.Button(music_controls, text="Pause music", command=self.pause_music).pack(side="left")
@@ -352,6 +354,9 @@ class DetectorApp:
             self._update_scenario_music()
         if self.scenario_music is not None:
             self.scenario_music.tick()
+            label = self.scenario_music.playback_label()
+            if self.playback_indicator.get() != label:
+                self.playback_indicator.set(label)
         self._refresh_debug_console()
         self.root.after(100, self._drain_events)
 
