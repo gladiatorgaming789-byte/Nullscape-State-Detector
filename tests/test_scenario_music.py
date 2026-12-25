@@ -300,5 +300,48 @@ class ScenarioMusicTests(unittest.TestCase):
         self.assertEqual(len(manager.history), 2)
 
 
+class PlaybackHealthTests(unittest.TestCase):
+    def test_recovery_and_manual_stop(self):
+        class Flaky(FakePlayer):
+            def __init__(self):
+                super().__init__()
+                self.fail = True
+            def play(self, path, loop=True):
+                if self.fail:
+                    raise RuntimeError("temporary")
+                super().play(path, loop)
+        player = Flaky()
+        manager = ScenarioMusicManager([rule()], player)
+        manager.update(True, "Extreme", None)
+        self.assertEqual(manager.playback_state, "Retry pending")
+        player.fail = False
+        manager.tick(now=manager._retry_at + 1)
+        self.assertEqual(manager.playback_state, "Playing")
+        manager.stop()
+        manager.tick(now=10**12)
+        self.assertEqual(manager.playback_state, "Stopped")
+
+    def test_finished_non_loop_does_not_restart(self):
+        player = FakePlayer()
+        player.playback_mode = lambda: "stopped"
+        manager = ScenarioMusicManager([rule(loop=False)], player)
+        manager.update(True, "Extreme", None)
+        manager.tick(now=100)
+        self.assertEqual(manager.playback_state, "Finished")
+        manager.update(True, "Extreme", None)
+        self.assertEqual(len(player.played), 1)
+
+    def test_retry_cancelled_on_scenario_change(self):
+        player = FakePlayer()
+        def fail(*args, **kwargs):
+            raise RuntimeError("unavailable")
+        player.play = fail
+        manager = ScenarioMusicManager([rule()], player)
+        manager.update(True, "Extreme", None)
+        manager.update(True, "Extreme", None, connected=False)
+        manager.tick(now=10**12)
+        self.assertIsNone(manager._retry_at)
+
+
 if __name__ == "__main__":
     unittest.main()
