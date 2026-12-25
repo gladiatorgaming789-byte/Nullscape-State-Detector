@@ -194,11 +194,8 @@ class StateEngine:
         if level_age is not None and level_age > self.STALE_AFTER_SECONDS["level"]:
             self.state.level = "No level detected"
             self.state.level_updated = None
-            self.state.in_final_stand = False
-            self.state.music = "Not in Final Stand"
-            self.state.log_updated = None
             expired.append("level")
-            self._transition("Level signal expired; log-derived scenario state reset")
+            self._transition("Level signal expired; level-bound rules now require fresh telemetry")
 
         difficulty_age = self.confidence("difficulty", current)["age_seconds"]
         if difficulty_age is not None and difficulty_age > self.STALE_AFTER_SECONDS["difficulty"]:
